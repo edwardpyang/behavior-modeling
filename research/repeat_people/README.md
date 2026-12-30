@@ -44,6 +44,7 @@ The reason is that a test within strata already accounts for how often each grou
 
 ## Limits
 
+- Every group has the same number of people, so groups with more events have more events per person. `AgentEngine(events_per_person=...)` is the alternative when comparing real groups.
 - It shows how large the problem could be, not how large it is in any real dataset. That depends on habits that anonymous records do not reveal.
 - A person's habit applies in every stratum of a zone. Habits that change over time would do less harm.
 - Only one side repeats at a time. Real data can have both.

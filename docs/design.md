@@ -41,6 +41,7 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
 - `AgentEngine` has persistent people on one side at a time.
 - People stay in one zone and keep one habit.
+- `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - Interval coverage is for the *true* odds ratio. It falls when recording is biased, even if the standard error is right.
 

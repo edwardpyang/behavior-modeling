@@ -56,7 +56,11 @@ class AggregateEngine:
 class AgentEngine:
     """People who persist across the strata of a zone and can appear in several events.
 
-    ``agents_per_group``: people per group and zone, on the persistent side.
+    ``agents_per_group``: people per group and zone, on the persistent side. The same number in every group
+    means that people in a group with more events have more events each.
+    ``events_per_person``: average events per person, the same in every group and zone. When given, it sets
+    the number of people instead of ``agents_per_group``. Use it when a group's size should not decide how
+    often its people repeat. People can have no events, so the average among those who appear is higher.
     ``concentration``: gamma shape for how unevenly events fall on people. Small values mean a few people
     account for most events; infinity means everyone is alike.
     ``habit``: chance that an event's other party follows the person's fixed habit, not a fresh draw.
@@ -71,12 +75,15 @@ class AgentEngine:
     concentration: float = np.inf
     habit: float = 0.0
     persistent: Literal["actor", "target"] = "actor"
+    events_per_person: float | None = None
 
     def __post_init__(self) -> None:
         if self.agents_per_group < 1 or self.concentration <= 0 or not 0 <= self.habit <= 1:
             raise ValueError("need agents_per_group >= 1, concentration > 0 and 0 <= habit <= 1")
         if self.persistent not in ("actor", "target"):
             raise ValueError("persistent must be 'actor' or 'target'")
+        if self.events_per_person is not None and not 0 < self.events_per_person < np.inf:
+            raise ValueError("events_per_person must be positive and finite")
 
     def draw(self, world: World, pipeline: Pipeline, rng: Generator) -> Draw:
         """Draw events one by one, assign each to a person, and observe each one."""
@@ -88,7 +95,7 @@ class AgentEngine:
         stratum, own = (np.repeat(index.ravel(), counts.ravel()) for index in np.indices(counts.shape))
 
         _, zone = np.unique(world.zones, return_inverse=True)
-        person = self._assign_people(zone[stratum] * rates.shape[1] + own, (int(zone.max()) + 1) * rates.shape[1], rng)
+        person = self._assign_people(zone[stratum] * rates.shape[1] + own, self._pool_sizes(rates.sum(2), zone), rng)
         other = self._other_party(rates, stratum, own, person, rng)
         actor, target = (own, other) if self.persistent == "actor" else (other, own)
 
@@ -107,16 +114,26 @@ class AgentEngine:
             {"stratum": stratum, "person": person, "actor": actor, "target": target, "record": np.where(kept, outcome, UNRECORDED)},
         )
 
-    def _assign_people(self, pool: Array, pools: int, rng: Generator) -> Array:
+    def _pool_sizes(self, events: Array, zone: Array) -> Array:
+        """Return the number of people in each zone-and-group pool, given expected events [S, group]."""
+        pools = np.zeros((int(zone.max()) + 1, events.shape[1]))
+        if self.events_per_person is None:
+            return np.full(pools.size, self.agents_per_group)
+        np.add.at(pools, zone, events)
+        sizes: Array = np.maximum(np.rint(pools.ravel() / self.events_per_person), 1).astype(int)
+        return sizes
+
+    def _assign_people(self, pool: Array, sizes: Array, rng: Generator) -> Array:
         """Choose a person for each event from its zone-and-group pool, by propensity."""
-        people = self.agents_per_group
-        weights = np.ones((pools, people))
+        first = np.r_[0, np.cumsum(sizes)]
+        weights = np.ones(first[-1])
         if np.isfinite(self.concentration):
-            weights = rng.gamma(self.concentration, size=weights.shape) + np.finfo(float).tiny
-        cumulative = np.cumsum(weights, 1)
-        cumulative = cumulative / cumulative[:, -1:] + np.arange(pools)[:, None]
-        chosen = np.searchsorted(cumulative.ravel(), pool + rng.random(pool.size), side="right")
-        return np.clip(chosen, pool * people, pool * people + people - 1)
+            weights = rng.gamma(self.concentration, size=weights.size) + np.finfo(float).tiny
+        running = [np.cumsum(weights[start:end]) for start, end in zip(first, first[1:], strict=False)]
+        cumulative = np.concatenate([part / part[-1] + index for index, part in enumerate(running)])
+        chosen = np.searchsorted(cumulative, pool + rng.random(pool.size), side="right")
+        person: Array = np.clip(chosen, first[pool], first[pool + 1] - 1)
+        return person
 
     def _other_party(self, rates: Array, stratum: Array, own: Array, person: Array, rng: Generator) -> Array:
         """Choose the other party's group by inverse CDF.

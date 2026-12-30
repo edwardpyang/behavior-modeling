@@ -12,6 +12,7 @@ ENGINES = {
     "agent": AgentEngine(agents_per_group=50),
     "agent, clustered": AgentEngine(agents_per_group=50, concentration=0.3, habit=0.6),
     "agent, clustered targets": AgentEngine(50, 0.3, 0.6, persistent="target"),
+    "agent, same events each": AgentEngine(concentration=0.3, habit=0.6, events_per_person=4),
 }
 
 
@@ -86,3 +87,24 @@ def test_engines_match_theory_when_the_sides_differ(name):
     se = got.std(0, ddof=1) / n**0.5
     z = (got.mean(0) - want) / np.where(se > 0, se, 1)
     assert np.abs(z).max() < 5
+
+
+def test_events_per_person_is_the_same_in_every_group():
+    world = World.create(["big", "small"], [900, 1800], [0.9, 0.1], [0.5, 0.5], zones=[0, 1])
+
+    def events_each(engine):
+        events = engine.draw(world, Pipeline(), np.random.default_rng(6)).events
+        assert events is not None
+        people = [np.unique(events["person"][events["actor"] == group]).size for group in (0, 1)]
+        return np.bincount(events["actor"]) / people
+
+    fixed = events_each(AgentEngine(agents_per_group=50))
+    equal = events_each(AgentEngine(events_per_person=10))
+    assert fixed[0] / fixed[1] > 5
+    assert equal == pytest.approx([10, 10], rel=0.05)
+
+
+@pytest.mark.parametrize("value", [0, -1, np.inf])
+def test_events_per_person_must_be_positive_and_finite(value):
+    with pytest.raises(ValueError, match="events_per_person"):
+        AgentEngine(events_per_person=value)
