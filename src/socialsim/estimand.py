@@ -40,6 +40,8 @@ class Estimand(Protocol):
 
 def count_events(counts: Array, groups: Groups, actors: Sequence[str], targets: Sequence[str]) -> Array:
     """Return events in each stratum between any of ``actors`` and any of ``targets``."""
+    if counts.ndim != 3:
+        raise TypeError("this question needs events between groups, [S, I, J], from a Cell")
     for side, used, known in (("actor", actors, groups.actors), ("target", targets, groups.targets)):
         if unknown := set(used) - set(known):
             raise ValueError(f"unknown group {sorted(unknown)} on the {side} side; have {known}")

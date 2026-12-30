@@ -18,7 +18,6 @@ from scipy.special import expit
 
 from socialsim import ActorLabelError, Analysis, Cell, Experiment, OddsRatio, Pipeline, World
 from socialsim.arrays import Array
-from socialsim.observe import complete_cases
 from socialsim.rng import stream
 
 OUTCOMES = ("referred", "not referred")
@@ -63,7 +62,7 @@ def entry(group: str, rate: float) -> Pipeline:
 
 def recorded_ratio(cell: Cell, question: OddsRatio) -> float:
     """Return the odds ratio that unlimited records would show."""
-    return question.value(complete_cases(cell.pipeline.expected(cell.world.expected())), cell.world.groups)
+    return question.value(cell.recorded(), cell.groups)
 
 
 def _solve(build: Callable[[float], Cell], goal: float, low: float, high: float) -> tuple[Cell, float]:

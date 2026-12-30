@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> None:
     experiment = study(args.repetitions, args.seed)
     results = experiment.run(args.workers)
     print(results.table())
-    repeats = {name: repeat_share(cell.world, cell) for name, cell in experiment.cells.items()}
+    repeats = {name: repeat_share(cell.world, cell) for name, cell in cells(made_up_world()).items()}
     print("\nShare of events from people with more than one:")
     for name, share in repeats.items():
         print(f"  {name}: {share:.0%}")

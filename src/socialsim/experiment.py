@@ -3,13 +3,13 @@
 from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 from scipy import stats
 
 from socialsim import rng
-from socialsim.arrays import Array
+from socialsim.arrays import Array, Generator
 from socialsim.engine import AggregateEngine, Engine
 from socialsim.estimand import Estimand
 from socialsim.estimate import Scale
@@ -21,13 +21,51 @@ LEVEL = 0.05
 CHUNKS_PER_WORKER = 8
 
 
+class Condition(Protocol):
+    """Anything an experiment can repeat: it states its truth, and draws records of it."""
+
+    @property
+    def groups(self) -> Groups:
+        """Names of the groups on each side."""
+        ...
+
+    def truth(self) -> Array:
+        """Return expected true counts."""
+        ...
+
+    def recorded(self) -> Array:
+        """Return expected records, in the same form."""
+        ...
+
+    def draw(self, generator: Generator) -> Array:
+        """Return one random set of records, in the same form."""
+        ...
+
+
 @dataclass(frozen=True)
 class Cell:
-    """One condition: a world, how it is observed, and how it is simulated."""
+    """One condition: a world of events, how it is observed, and how it is simulated."""
 
     world: World
     pipeline: Pipeline = field(default_factory=Pipeline)
     engine: Engine = field(default_factory=AggregateEngine)
+
+    @property
+    def groups(self) -> Groups:
+        """Names of the groups on each side."""
+        return self.world.groups
+
+    def truth(self) -> Array:
+        """Return expected true events, [S, I, J]."""
+        return self.world.expected()
+
+    def recorded(self) -> Array:
+        """Return expected records with both labels, [S, I, J]."""
+        return complete_cases(self.pipeline.expected(self.world.expected()))
+
+    def draw(self, generator: Generator) -> Array:
+        """Return one random set of records with both labels, [S, I, J]."""
+        return complete_cases(self.engine.draw(self.world, self.pipeline, generator).recorded)
 
 
 @dataclass(frozen=True)
@@ -138,7 +176,7 @@ class Experiment:
     sharper, and the cells are no longer independent.
     """
 
-    cells: Mapping[str, Cell]
+    cells: Mapping[str, Condition]
     analyses: Mapping[str, Analysis]
     repetitions: int = 1000
     seed: int = 0
@@ -156,12 +194,11 @@ class Experiment:
         stacked = np.stack(runs)
         estimates, truth = {}, {}
         for row, (cell_name, cell) in enumerate(self.cells.items()):
-            expected = cell.world.expected()
-            records = complete_cases(cell.pipeline.expected(expected))
+            expected, records = cell.truth(), cell.recorded()
             for column, (name, analysis) in enumerate(self.analyses.items()):
                 estimates[cell_name, name] = stacked[:, row, column]
                 value = analysis.estimand.value
-                truth[cell_name, name] = value(expected, cell.world.groups), value(records, cell.world.groups)
+                truth[cell_name, name] = value(expected, cell.groups), value(records, cell.groups)
         estimands = {name: analysis.estimand for name, analysis in self.analyses.items()}
         return Results(estimates, truth, estimands, self.manifest())
 
@@ -173,7 +210,7 @@ class Experiment:
         found = np.empty((len(self.cells), len(self.analyses), 3))
         for row, (name, cell) in enumerate(self.cells.items()):
             generator = rng.stream(self.seed, number, "draw", "" if self.common_random_numbers else name)
-            records = complete_cases(cell.engine.draw(cell.world, cell.pipeline, generator).recorded)
+            records = cell.draw(generator)
             for column, analysis in enumerate(self.analyses.values()):
-                found[row, column] = analysis.estimate(records, cell.world.groups)
+                found[row, column] = analysis.estimate(records, cell.groups)
         return found
