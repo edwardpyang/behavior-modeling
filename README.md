@@ -98,6 +98,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/death_certificates](research/death_certificates/README.md) uses published CDC figures. Death certificates mislabel many American Indian or Alaska Native people, so recorded mortality is 16% lower than White mortality when the corrected figure is 16% higher. Given the corrected rates and the measured errors, `socialsim` reproduces the recorded ratio in every age band.
 
+### What do police records miss?
+
+[research/crash_records](research/crash_records/README.md) uses hospital admissions in England that were matched to police records. Of cyclists admitted, 61% were hurt without colliding with anything. In police records it is 9%, and weighting cyclists up does not change that, because what police miss depends on the road user and the crash together.
+
 The next two studies use made-up data.
 
 ### Do repeat people break the usual test?

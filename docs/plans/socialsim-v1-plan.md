@@ -49,7 +49,16 @@ The world, pipeline, engines, estimators and experiment runner otherwise worked 
 
 [Death certificates](death-certificates-plan.md) was the first study with published real figures. It reproduced the recorded ratio in every age band to within 0.01, and needed two more changes: error rates and associations that vary by stratum. The 1973 Berkeley admissions data are now a test of `OddsRatio.within`.
 
-The last two studies each needed interface changes. Expect the next one to, and do not call the interface stable yet.
+The last two studies each needed interface changes, so the next one was set as a test: it had to fit the library as it stood at commit `253ce28`.
+
+### The frozen-interface test (2026-12-30)
+
+It passed. [Crash records](../../research/crash_records/README.md) needed no change to `src/`. It is the first study of records that were never made, using published real figures.
+
+That supports calling the interface stable for one kind of question: comparing groups by an odds ratio, with errors in reporting or labeling. It does not cover:
+
+- **Shares and rates.** The study's plainest result is a share, 61% against 9%. `Experiment` cannot score an estimator of a share, so the study computes it directly. The death certificate study did the same with age-adjusted rates. Two studies have now wanted this.
+- **Missing labels and repeat people**, which no study has tried on real data.
 
 ## Testing strategy
 
