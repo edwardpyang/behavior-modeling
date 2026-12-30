@@ -21,7 +21,7 @@ def describe(value: Any) -> Any:
     """Return a JSON-ready description of a configuration object."""
     if isinstance(value, np.ndarray):
         if value.size <= MAX_INLINE_VALUES:
-            return value.tolist()
+            return describe(value.tolist())
         digest = hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
         return {"shape": list(value.shape), "dtype": str(value.dtype), "sha256": digest}
     if is_dataclass(value) and not isinstance(value, type):

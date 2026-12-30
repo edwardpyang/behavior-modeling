@@ -12,10 +12,12 @@ from socialsim.estimate import (
     generalized_cmh,
     mantel_haenszel,
 )
-from socialsim.experiment import Analysis, Cell, Experiment, Results, Summary
+from socialsim.experiment import Analysis, Cell, Condition, Experiment, Results, Summary
 from socialsim.fraction import Fractions, Measurement, Rate, Share, standardized
 from socialsim.identify import bounds_given_recording, equivalent_null, ratio_by_stage, recording_ratio_to_explain
 from socialsim.observe import ActorLabelError, MissingLabel, Pipeline, Reporting, Stage, TargetLabelError, complete_cases
+from socialsim.outbreak import ChainCell, Outbreak, OutbreakCell, Tracing
+from socialsim.spread import ClusterReproduction, Dispersion, Reproduction, TopShare
 from socialsim.world import Groups, World
 
 __all__ = [
@@ -57,4 +59,13 @@ __all__ = [
     "ratio_by_stage",
     "recording_ratio_to_explain",
     "standardized",
+    "ChainCell",
+    "Outbreak",
+    "OutbreakCell",
+    "Tracing",
+    "ClusterReproduction",
+    "Dispersion",
+    "Reproduction",
+    "TopShare",
+    "Condition",
 ]
