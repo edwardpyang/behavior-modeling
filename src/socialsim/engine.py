@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 import numpy as np
 
 from socialsim.arrays import Array, Generator
-from socialsim.observe import Pipeline
+from socialsim.observe import Pipeline, check_strata
 from socialsim.world import World
 
 UNRECORDED = -1
@@ -41,12 +41,14 @@ class AggregateEngine:
         """Draw Poisson true counts, then split each cell between its possible records."""
         truth = rng.poisson(world.expected())
         shape = truth.shape[1:]
-        kernel = pipeline.kernel(*shape).reshape(*shape, -1)
+        kernel = pipeline.kernel(*shape)
+        check_strata(kernel, world.n_strata)
+        kernel = kernel.reshape(-1, *shape, (shape[0] + 1) * (shape[1] + 1))
         outcomes = np.concatenate([kernel, np.clip(1 - kernel.sum(-1, keepdims=True), 0, 1)], -1)
         outcomes /= outcomes.sum(-1, keepdims=True)
         recorded = np.zeros((world.n_strata, kernel.shape[-1]), int)
         for actor, target in np.ndindex(*shape):
-            recorded += rng.multinomial(truth[:, actor, target], outcomes[actor, target])[:, :-1]
+            recorded += rng.multinomial(truth[:, actor, target], outcomes[:, actor, target])[:, :-1]
         return Draw(truth, recorded.reshape(-1, shape[0] + 1, shape[1] + 1))
 
 
@@ -91,8 +93,11 @@ class AgentEngine:
         actor, target = (own, other) if self.persistent == "actor" else (other, own)
 
         cells = (n_actors + 1) * (n_targets + 1)
-        cumulative = np.cumsum(pipeline.kernel(n_actors, n_targets).reshape(n_actors, n_targets, cells), -1)
-        outcome = (rng.random(stratum.size)[:, None] >= cumulative[actor, target]).sum(1)
+        kernel = pipeline.kernel(n_actors, n_targets)
+        check_strata(kernel, world.n_strata)
+        cumulative = np.cumsum(kernel.reshape(-1, n_actors, n_targets, cells), -1)
+        place = stratum if len(kernel) > 1 else np.zeros_like(stratum)
+        outcome = (rng.random(stratum.size)[:, None] >= cumulative[place, actor, target]).sum(1)
         kept = outcome < cells
         recorded = np.bincount(stratum[kept] * cells + outcome[kept], minlength=world.n_strata * cells)
         truth = np.bincount((stratum * n_actors + actor) * n_targets + target, minlength=world.n_strata * n_actors * n_targets)

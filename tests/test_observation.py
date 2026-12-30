@@ -4,9 +4,12 @@ import pytest
 from observation_support import ASK, full_pipeline
 from socialsim import (
     ActorLabelError,
+    AgentEngine,
+    AggregateEngine,
     MissingLabel,
     Pipeline,
     Reporting,
+    TargetLabelError,
     complete_cases,
     equivalent_null,
     mantel_haenszel,
@@ -22,12 +25,12 @@ def test_perfect_observation_changes_nothing(world):
 
 def test_only_reporting_loses_events():
     k = Pipeline(full_pipeline().stages[1:]).kernel(3, 3)
-    assert np.allclose(k.sum((2, 3)), 1)
+    assert np.allclose(k.sum((-2, -1)), 1)
     assert (k >= 0).all()
 
 
 def test_missing_label_rates():
-    k = Pipeline((MissingLabel(actor=0.2, target=0.1),)).kernel(3, 3)
+    k = Pipeline((MissingLabel(actor=0.2, target=0.1),)).kernel(3, 3)[0]
     assert k[0, 1, 3, :].sum() == pytest.approx(0.2)
     assert k[0, 1, :, 3].sum() == pytest.approx(0.1)
     assert k[0, 1, 3, 3] == pytest.approx(0.02)
@@ -74,3 +77,23 @@ def test_invalid_probabilities_are_rejected():
         Pipeline((Reporting(1.2),)).kernel(3, 3)
     with pytest.raises(ValueError):
         Pipeline((ActorLabelError(np.ones((3, 3)) / 2),)).kernel(3, 3)
+
+
+def test_error_rates_can_differ_between_strata(world):
+    mu, r = world.expected(), np.random.default_rng(8)
+    prob, missing = r.uniform(0.2, 0.9, (6, 3, 3)), r.uniform(0, 0.4, (6, 3, 3))
+    noise = 0.8 * np.eye(3) + 0.2 * r.dirichlet([1, 1, 1], (6, 3, 3))
+    varying = Pipeline((Reporting(prob), ActorLabelError(noise), TargetLabelError(np.eye(3)), MissingLabel(target=missing)))
+    together = varying.expected(mu)
+    for s in range(6):
+        alone = Pipeline((Reporting(prob[s]), ActorLabelError(noise[s]), MissingLabel(target=missing[s])))
+        assert np.allclose(together[s], alone.expected(mu[s : s + 1])[0])
+
+
+def test_the_number_of_strata_must_match(world):
+    pipe = Pipeline((Reporting(np.full((4, 3, 3), 0.5)),))
+    with pytest.raises(ValueError, match="4 strata, but the world has 6"):
+        pipe.expected(world.expected())
+    for engine in (AggregateEngine(), AgentEngine()):
+        with pytest.raises(ValueError, match="4 strata, but the world has 6"):
+            engine.draw(world, pipe, np.random.default_rng(0))

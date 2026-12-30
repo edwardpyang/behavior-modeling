@@ -59,7 +59,7 @@ def test_records_can_hide_a_real_gap(built):
 
 
 def test_missing_entries_become_not_referred_and_no_visit_is_lost():
-    kernel = entry("Y", 0.8).kernel(2, 3)
+    kernel = entry("Y", 0.8).kernel(2, 3)[0]
     assert np.allclose(kernel.sum((2, 3)), 1)
     assert kernel[0, 1, 1, 1] == pytest.approx(0.2)
     assert kernel[0, 0, 0, 0] == kernel[1, 1, 1, 1] == 1

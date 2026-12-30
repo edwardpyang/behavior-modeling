@@ -73,7 +73,7 @@ def test_engines_match_theory_when_the_sides_differ(name):
     ).with_odds_ratio("yes", "Z", 0.5)
     pipe = Pipeline(
         (
-            Reporting(np.array([[0.9, 0.5, 0.7], [0.6, 0.8, 0.9]])),
+            Reporting(np.array([[[0.9, 0.5, 0.7], [0.6, 0.8, 0.9]], [[0.3, 0.9, 0.4], [0.8, 0.2, 0.6]]])),  # by stratum
             ActorLabelError(np.array([[[0.9, 0.1], [0, 1]], [[0.7, 0.3], [0, 1]], [[0.8, 0.2], [0.1, 0.9]]])),
             TargetLabelError(np.array([[0.9, 0.1, 0], [0, 1, 0], [0, 0.2, 0.8]])),
             MissingLabel(actor=0.1, target=np.array([[0, 0.1, 0.2], [0.3, 0, 0]])),
