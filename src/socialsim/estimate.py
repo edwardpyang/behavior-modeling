@@ -1,5 +1,6 @@
 """Estimators: how a study tries to learn its estimand from [S, 2, 2] tables."""
 
+from enum import StrEnum
 from typing import NamedTuple, Protocol
 
 import numpy as np
@@ -10,6 +11,22 @@ from socialsim.arrays import Array
 
 NEWTON_TOLERANCE = 1e-10
 NEWTON_STEPS = 100
+
+
+class Scale(StrEnum):
+    """Where an estimate's error is treated as normal. Bias and intervals are computed there."""
+
+    LOG = "log"
+    LOGIT = "logit"
+
+    def apply(self, value: float) -> float:
+        """Return *value* on this scale. The ends of the scale become infinite."""
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return float(np.log(value) if self is Scale.LOG else np.log(value) - np.log1p(-value))
+
+    def undo(self, point: float) -> float:
+        """Return a point on this scale as an ordinary number."""
+        return float(np.exp(point) if self is Scale.LOG else 1 / (1 + np.exp(-point)))
 
 
 class Estimate(NamedTuple):
@@ -51,6 +68,8 @@ class Estimator(Protocol):
 
 def _informative(tables: Array) -> Array:
     """Drop strata with an empty row or column, which say nothing about the odds ratio."""
+    if isinstance(tables, tuple):
+        raise TypeError("this estimator needs [S, 2, 2] tables from an OddsRatio; use standardized for a Share or a Rate")
     table = np.asarray(tables, float)
     informative: Array = table[(table.sum(1) > 0).all(1) & (table.sum(2) > 0).all(1)]
     return informative

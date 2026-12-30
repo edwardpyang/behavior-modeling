@@ -33,6 +33,8 @@ AI/AN death rate divided by the White one, 2009–2011:
 - **One error rate gets the total nearly right and the ages wrong.** It would show lower mortality at ages 1–24, where the records show higher.
 - **More data makes the wrong answer more certain.** In a made-up state with 50,000 AI/AN residents and 3 million White ones, one year of mislabeled records shows significantly *lower* AI/AN mortality in 89% of simulated datasets, and never significantly higher. With correct labels it is significantly higher in 83%, and never significantly lower.
 
+The age-adjusted figures come from the library's own `Rate`. At CDC's corrected rates it gives 858.9 deaths per 100,000 for AI/AN people, and with the measured errors 621.6. Both are the published figures. Comparing those rates, instead of the odds within ages, changes the 89% above to 92% and the 83% to 82%.
+
 ## Is this circular?
 
 Partly. CDC made its corrected rates by multiplying the recorded ones by the same corrections that this study then undoes. Matching the recorded rates by age therefore shows that the library applies errors correctly. It does not show that CDC is right.

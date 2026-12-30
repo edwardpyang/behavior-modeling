@@ -28,6 +28,14 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 **An estimand is required.** "Bias" means nothing without saying bias in what. `OddsRatio` also carries which actor groups are counted and how groups are recoded, because both change the question.
 
+**Shares and rates follow different rules from odds ratios.** Loss that depends on one side only cancels out of an odds ratio. For a share, only loss that depends on the target cancels. A rate falls with every unreported event, and a ratio of rates is right only if the same share of events is lost for both groups. So `recording_ratio_to_explain` and `bounds_given_recording` accept odds ratios only, and shares and rates have their own result type, `Measurement`.
+
+**A share divides by the records and a rate by something outside them.** The death certificate study needed the difference. Labels were wrong for people who died and right for the census, so its rates divide by a population that the errors never touch. If both came from the same records, the question would be a `Share`.
+
+**Pooled and standardized figures are different questions.** Without `standard`, a different mix of strata changes a share or rate. The weights therefore belong to the estimand.
+
+**Each estimand has a scale.** Bias, standard errors and intervals are on the log scale, or the logit scale for a single share, which cannot pass 0 or 1. A single share or rate has no natural null, so it has no p-value.
+
 **Non-identification is a result.** `equivalent_null` constructs a rival explanation. `recording_ratio_to_explain` and `bounds_given_recording` say how strong it would have to be. No milestone requires recovering something the records do not determine.
 
 **Habits keep the marginals exact.** `AgentEngine` chooses the other party by inverse CDF. A person's habit reuses that person's own uniform draw. Each event keeps the world's probabilities, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.
@@ -43,7 +51,9 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 - People stay in one zone and keep one habit.
 - `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
-- Interval coverage is for the *true* odds ratio. It falls when recording is biased, even if the standard error is right.
+- `Rate` treats its population as known and right.
+- The error of a standardized share or rate is too small when most strata have no events. The coverage column shows when this matters.
+- Interval coverage is for the *true* value. It falls when recording is biased, even if the standard error is right.
 
 ## Reproducibility
 

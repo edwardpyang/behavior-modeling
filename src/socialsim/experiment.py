@@ -1,6 +1,6 @@
 """Repeat a study many times against a known truth and score its statistics."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
@@ -11,11 +11,11 @@ from scipy import stats
 from socialsim import rng
 from socialsim.arrays import Array
 from socialsim.engine import AggregateEngine, Engine
-from socialsim.estimand import OddsRatio
-from socialsim.estimate import Estimator, mantel_haenszel
+from socialsim.estimand import Estimand
+from socialsim.estimate import Scale
 from socialsim.manifest import describe, manifest
 from socialsim.observe import Pipeline, complete_cases
-from socialsim.world import World
+from socialsim.world import Groups, World
 
 LEVEL = 0.05
 CHUNKS_PER_WORKER = 8
@@ -34,24 +34,38 @@ class Cell:
 class Analysis:
     """An estimand and the estimator meant to recover it.
 
-    With more than one worker the estimator must be an importable function, not a lambda.
+    ``estimator`` takes what ``estimand.tables`` returns and gives a point, its standard error and a p-value
+    first. Default: the estimand's own. With more than one worker it must be an importable function, not a
+    lambda.
     """
 
-    estimand: OddsRatio
-    estimator: Estimator = mantel_haenszel
+    estimand: Estimand
+    estimator: Callable[[Any], tuple[Any, ...]] | None = None
+
+    def __post_init__(self) -> None:
+        """Name the default, so that the manifest records it."""
+        if self.estimator is None:
+            object.__setattr__(self, "estimator", self.estimand.estimator)
+
+    def estimate(self, records: Array, groups: Groups) -> tuple[Any, ...]:
+        """Return the point, its standard error and the p-value from one set of records."""
+        estimator = self.estimator or self.estimand.estimator
+        return estimator(self.estimand.tables(records, groups))[:3]
 
 
 class Summary(NamedTuple):
     """How one analysis did in one cell.
 
-    ``truth`` is the true odds ratio and ``recorded`` is what unlimited records would show. ``bias`` is the
-    mean log estimate minus the log truth. ``coverage`` is the share of 95% intervals that hold the truth.
-    ``rejection`` is the share of p-values below the level. ``failed`` counts repetitions with no
-    estimate, which the other columns leave out.
+    ``measure`` says what is estimated. ``truth`` is its true value and ``recorded`` is what unlimited records
+    would show. ``bias`` is the mean estimate minus the truth, on the log scale, or the logit scale for a
+    single share. ``coverage`` is the share of 95% intervals that hold the truth. ``rejection`` is the share of
+    p-values below the level, and NaN for a single share or rate, which has no p-value. ``failed`` counts
+    repetitions with no estimate, which the other columns leave out.
     """
 
     cell: str
     analysis: str
+    measure: str
     truth: float
     recorded: float
     bias: float
@@ -62,13 +76,14 @@ class Summary(NamedTuple):
     failed: int
 
 
-def _score(estimates: Array, truth: float, level: float) -> tuple[float, float, float, float, float]:
+def _score(estimates: Array, truth: float, scale: Scale, level: float) -> tuple[float, float, float, float, float]:
     count = len(estimates)
     if count < 2:
         return (np.nan,) * 5
-    error = estimates[:, 0] - np.log(truth)
+    error = estimates[:, 0] - scale.apply(truth)
     covered = np.abs(error) <= stats.norm.ppf(0.975) * estimates[:, 1]
-    rejection = float((estimates[:, 2] < level).mean())
+    tested = np.isfinite(estimates[:, 2]).all()
+    rejection = float((estimates[:, 2] < level).mean()) if tested else np.nan
     return (
         float(error.mean()),
         float(error.std(ddof=1) / count**0.5),
@@ -80,10 +95,14 @@ def _score(estimates: Array, truth: float, level: float) -> tuple[float, float, 
 
 @dataclass(frozen=True)
 class Results:
-    """Every estimate, [repetition, (log_or, se, p)] by (cell, analysis), with the truth and manifest."""
+    """Every estimate, [repetition, (point, se, p)] by (cell, analysis), with the truth and manifest.
+
+    Points and standard errors are on the estimand's scale, ``estimands[analysis].scale``.
+    """
 
     estimates: dict[tuple[str, str], Array]
     truth: dict[tuple[str, str], tuple[float, float]]
+    estimands: dict[str, Estimand]
     manifest: dict[str, Any]
 
     def summary(self, level: float = LEVEL) -> list[Summary]:
@@ -91,17 +110,22 @@ class Results:
         rows = []
         for (cell, analysis), estimates in self.estimates.items():
             truth, recorded = self.truth[cell, analysis]
-            usable = estimates[np.isfinite(estimates).all(1)]
-            rows.append(Summary(cell, analysis, truth, recorded, *_score(usable, truth, level), len(estimates) - len(usable)))
+            estimand = self.estimands[analysis]
+            usable = estimates[np.isfinite(estimates[:, :2]).all(1)]
+            score = _score(usable, truth, estimand.scale, level)
+            rows.append(Summary(cell, analysis, estimand.measure, truth, recorded, *score, len(estimates) - len(usable)))
         return rows
 
     def table(self, level: float = LEVEL) -> str:
-        """Format the summary as text. The range after a rejection rate is its 95% simulation error."""
-        rows = [("cell", "analysis", "true OR", "recorded OR", "bias (log)", "coverage", "rejected", "failed")]
+        """Format the summary as text. The range after a rejection rate is its 95% simulation error.
+
+        Bias is on the log scale, or the logit scale for a single share.
+        """
+        rows = [("cell", "analysis", "measure", "truth", "recorded", "bias", "coverage", "rejected", "failed")]
         for row in self.summary(level):
-            rejected = f"{row.rejection:.1%} ±{1.96 * row.rejection_mcse:.1%}"
+            rejected = "-" if np.isnan(row.rejection) else f"{row.rejection:.1%} ±{1.96 * row.rejection_mcse:.1%}"
             shown = (f"{row.truth:.3f}", f"{row.recorded:.3f}", f"{row.bias:+.3f}", f"{row.coverage:.1%}", rejected)
-            rows.append((row.cell, row.analysis, *shown, str(row.failed)))
+            rows.append((row.cell, row.analysis, row.measure, *shown, str(row.failed)))
         widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
         return "\n".join("  ".join(text.ljust(width) for text, width in zip(row, widths, strict=True)).rstrip() for row in rows)
 
@@ -138,7 +162,8 @@ class Experiment:
                 estimates[cell_name, name] = stacked[:, row, column]
                 value = analysis.estimand.value
                 truth[cell_name, name] = value(expected, cell.world.groups), value(records, cell.world.groups)
-        return Results(estimates, truth, self.manifest())
+        estimands = {name: analysis.estimand for name, analysis in self.analyses.items()}
+        return Results(estimates, truth, estimands, self.manifest())
 
     def manifest(self) -> dict[str, Any]:
         """Return what is needed to rerun this experiment and to check that it is the same one."""
@@ -150,5 +175,5 @@ class Experiment:
             generator = rng.stream(self.seed, number, "draw", "" if self.common_random_numbers else name)
             records = complete_cases(cell.engine.draw(cell.world, cell.pipeline, generator).recorded)
             for column, analysis in enumerate(self.analyses.values()):
-                found[row, column] = analysis.estimator(analysis.estimand.tables(records, cell.world.groups))
+                found[row, column] = analysis.estimate(records, cell.world.groups)
         return found

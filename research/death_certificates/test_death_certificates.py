@@ -16,9 +16,12 @@ from death_certificates import (
     main,
     observations,
     one_year,
+    questions,
     recorded_rates,
     study,
 )
+
+from socialsim import Rate
 
 
 def test_figures_were_copied_correctly():
@@ -70,13 +73,24 @@ def test_a_separate_study_also_exceeds_the_tipping_point():
 
 def test_mislabeling_reverses_the_conclusion():
     results = study(200, seed=2).run()
-    correct, mislabeled = (direction(estimates) for estimates in results.estimates.values())
-    assert correct[1] > 0.7 > 0.01 >= correct[0]
-    assert mislabeled[0] > 0.75 > 0.01 >= mislabeled[1]
+    for question in ("within age", "AI/AN vs White"):
+        correct, mislabeled = (direction(results.estimates[cell, question]) for cell in ("no errors", "deaths only, by age"))
+        assert correct[1] > 0.7 > 0.01 >= correct[0]
+        assert mislabeled[0] > 0.75 > 0.01 >= mislabeled[1]
+
+
+def test_the_library_gives_the_published_age_adjusted_rates():
+    population, truth, groups = one_year().expected().sum(1), one_year().expected(), one_year().groups
+    recorded = observations()["deaths only, by age"].expected(truth)[:, :-1, :-1]
+    for group, name, counts in (("White", "white", truth), ("AI/AN", "corrected", truth), ("AI/AN", "recorded", recorded)):
+        rate = Rate(group, population, actor="died", standard=column("weight"), per=100_000)
+        assert rate.value(counts, groups) == pytest.approx(PUBLISHED[name], rel=0.005)
+    ratio = questions()["AI/AN vs White"].estimand
+    assert ratio.value(truth, groups) == pytest.approx(adjusted_ratio(recorded_rates(observations()["no errors"])))
 
 
 def test_command_line_output(tmp_path, capsys):
     path = tmp_path / "result.json"
     main(["--repetitions", "3", "--output", str(path)])
-    assert len(json.loads(path.read_text())["summary"]) == 2
+    assert len(json.loads(path.read_text())["summary"]) == 6
     assert capsys.readouterr().out.count("\n") > len(BANDS)

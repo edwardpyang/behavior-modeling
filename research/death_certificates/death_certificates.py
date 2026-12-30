@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from socialsim import Analysis, Cell, Experiment, OddsRatio, Pipeline, TargetLabelError, World
+from socialsim import Analysis, Cell, Experiment, OddsRatio, Pipeline, Rate, TargetLabelError, World
 from socialsim.arrays import Array
 from socialsim.experiment import LEVEL
 from socialsim.observe import complete_cases
@@ -130,11 +130,24 @@ def adjusted_ratio(rates: Array) -> float:
     return adjusted(rates[:, 0]) / adjusted(rates[:, 1])
 
 
+def questions() -> dict[str, Analysis]:
+    """Return the odds ratio within age bands, and the age-adjusted rates that CDC publishes.
+
+    The rates divide by census populations, where people describe themselves.
+    """
+    population, standard = one_year().expected().sum(1), column("weight")
+    return {
+        "within age": Analysis(QUESTION),
+        "AI/AN rate": Analysis(Rate("AI/AN", population, actor="died", standard=standard, per=PER)),
+        "AI/AN vs White": Analysis(Rate("AI/AN", population, actor="died", versus=("White",), standard=standard)),
+    }
+
+
 def study(repetitions: int, seed: int) -> Experiment:
     """Return the experiment: the same year with correct labels and with CDC's measured errors."""
     pipelines = observations()
     cells = {name: Cell(one_year(), pipelines[name]) for name in ("no errors", "deaths only, by age")}
-    return Experiment(cells, {"within age": Analysis(QUESTION)}, repetitions, seed)
+    return Experiment(cells, questions(), repetitions, seed)
 
 
 def direction(estimates: Array) -> tuple[float, float]:
@@ -167,10 +180,10 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Correction from the Indian Health Service match: {IHS_DEATHS / IHS_LABELED:.2f}")
 
     results = study(args.repetitions, args.seed).run(args.workers)
-    found = {cell: direction(estimates) for (cell, _), estimates in results.estimates.items()}
+    found = {" / ".join(key): direction(estimates) for key, estimates in results.estimates.items() if key[1] != "AI/AN rate"}
     print(f"\n{results.table()}\n\nShare of datasets finding significantly lower, and higher, AI/AN mortality:")
-    for cell, (lower, higher) in found.items():
-        print(f"  {cell}: {lower:.1%}, {higher:.1%}")
+    for name, (lower, higher) in found.items():
+        print(f"  {name}: {lower:.1%}, {higher:.1%}")
     if args.output:
         summary = [row._asdict() for row in results.summary()]
         saved = {"ratios": ratios, "tipping": tipping, "summary": summary, "direction": found, "manifest": results.manifest}

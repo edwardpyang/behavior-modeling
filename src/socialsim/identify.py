@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from socialsim.estimand import OddsRatio
+from socialsim.estimand import Estimand
 from socialsim.estimate import Estimate
 from socialsim.observe import Pipeline, Reporting, complete_cases
 from socialsim.world import World
@@ -50,7 +50,7 @@ def equivalent_null(world: World, pipeline: Pipeline) -> tuple[World, Pipeline]:
     return null, Pipeline((Reporting(world.affinity / largest), *pipeline.stages))
 
 
-def ratio_by_stage(world: World, pipeline: Pipeline, estimand: OddsRatio) -> list[tuple[str, float]]:
+def ratio_by_stage(world: World, pipeline: Pipeline, estimand: Estimand) -> list[tuple[str, float]]:
     """Return the estimand's value after each stage, with unlimited data. The first row is the truth.
 
     How much each stage contributes depends on the order of the stages, because their effects interact.

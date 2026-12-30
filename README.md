@@ -58,12 +58,35 @@ print(experiment.run().table())
 ```
 
 ```text
-cell               analysis  true OR  recorded OR  bias (log)  coverage  rejected      failed
-all recorded       MH        1.500    1.500        +0.004      93.8%     100.0% ±0.0%  0
-unequal reporting  MH        1.500    1.000        -0.405      0.0%      4.6% ±1.8%    0
+cell               analysis  measure     truth  recorded  bias    coverage  rejected      failed
+all recorded       MH        odds ratio  1.500  1.500     +0.004  93.8%     100.0% ±0.0%  0
+unequal reporting  MH        odds ratio  1.500  1.000     -0.405  0.0%      4.6% ±1.8%    0
 ```
 
-The second row looks like no association, although the truth is 1.5. More data would not help, because `recorded OR` is what unlimited records would show.
+The second row looks like no association, although the truth is 1.5. More data would not help, because `recorded` is what unlimited records would show. Bias is on the log scale.
+
+### Shares and rates
+
+The same experiment can ask for a share of events, or a rate per member of a known population:
+
+```python
+population = np.full((100, 3), 250)  # people in each stratum and group
+share = Share(actor="A", target="C")
+rate = Rate(target="C", population=population, versus=("A", "B"))
+
+lost_by_actor = Pipeline((Reporting(np.array([[0.3], [0.6], [0.6]])),))
+for name, asked in {"odds ratio": question, "share": share, "rate ratio": rate}.items():
+    steps = ratio_by_stage(world, lost_by_actor, asked)
+    print(f"{name:10s} true {steps[0][1]:.2f}, recorded {steps[-1][1]:.2f}")
+```
+
+```text
+odds ratio true 1.50, recorded 1.50
+share      true 0.60, recorded 0.43
+rate ratio true 0.62, recorded 0.58
+```
+
+Here half of A's events go missing, whoever the target is. That cancels from the odds ratio. It does not cancel from the share. Add `standard=weights` for a standardized figure, such as an age-adjusted rate.
 
 ### What the records can never tell you
 
@@ -115,7 +138,7 @@ The next two studies use made-up data.
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There are no networks, movement or adaptive behavior yet.
-- Estimands are odds ratios within strata. Rates per person or per trip are not built in.
+- Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
 
 ## More

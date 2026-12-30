@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from socialsim import Analysis, Cell, Experiment, OddsRatio, Pipeline, Reporting, World, ratio_by_stage
+from socialsim import Analysis, Cell, Experiment, OddsRatio, Pipeline, Reporting, Share, World, ratio_by_stage
 from socialsim.arrays import Array
 from socialsim.experiment import LEVEL
 
@@ -47,6 +47,7 @@ YEARS = 11
 REGION = 1 / (10 * YEARS)
 VERSUS_MOTORCYCLISTS = OddsRatio("no collision", "cyclist", versus=("motorcyclist",))
 VERSUS_CAR_OCCUPANTS = OddsRatio("no collision", "cyclist", versus=("car occupant",))
+CYCLISTS = Share("no collision", "cyclist")
 
 
 def table(field: str) -> Array:
@@ -91,7 +92,11 @@ def study(repetitions: int, seed: int) -> Experiment:
         "every admission": Cell(admissions(REGION)),
         "police records": Cell(admissions(REGION), recording()["by both together"]),
     }
-    analyses = {"cyclist vs motorcyclist": Analysis(VERSUS_MOTORCYCLISTS), "cyclist vs car occupant": Analysis(VERSUS_CAR_OCCUPANTS)}
+    analyses = {
+        "cyclist vs motorcyclist": Analysis(VERSUS_MOTORCYCLISTS),
+        "cyclist vs car occupant": Analysis(VERSUS_CAR_OCCUPANTS),
+        "cyclists": Analysis(CYCLISTS),
+    }
     return Experiment(cells, analyses, repetitions, seed)
 
 
@@ -125,14 +130,18 @@ def main(argv: list[str] | None = None) -> None:
         ratios[name] = {"hospital": found["by both together"][0][1], **{kind: rows[-1][1] for kind, rows in found.items()}}
         print(f"  {name}: " + ", ".join(f"{kind} {ratio:.2f}" for kind, ratio in ratios[name].items()))
 
+    shares = {kind: ratio_by_stage(admissions(), pipeline, CYCLISTS)[-1][1] for kind, pipeline in recording().items()}
+    print("\nShare of cyclists' crashes without a collision in police records, if recording varies")
+    print("  " + ", ".join(f"{kind} {share:.1%}" for kind, share in shares.items()))
+
     results = study(args.repetitions, args.seed).run(args.workers)
     print(f"\n{results.table()}\n\nShare of datasets finding a ratio significantly below 1, and above 1:")
-    found_direction = {" / ".join(key): direction(estimates) for key, estimates in results.estimates.items()}
+    found_direction = {" / ".join(key): direction(estimates) for key, estimates in results.estimates.items() if "vs" in key[1]}
     for name, (below, above) in found_direction.items():
         print(f"  {name}: {below:.1%}, {above:.1%}")
     if args.output:
         summary = [row._asdict() for row in results.summary()]
-        saved = {"ratios": ratios, "summary": summary, "direction": found_direction, "manifest": results.manifest}
+        saved = {"ratios": ratios, "shares": shares, "summary": summary, "direction": found_direction, "manifest": results.manifest}
         args.output.write_text(json.dumps(saved, indent=2) + "\n")
         sys.stderr.write(f"wrote {args.output}\n")
 

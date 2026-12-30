@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from crash_records import (
     ALL,
+    CYCLISTS,
     NO_COLLISION,
     VERSUS_CAR_OCCUPANTS,
     VERSUS_MOTORCYCLISTS,
@@ -53,6 +54,17 @@ def test_recording_that_depends_on_one_side_would_do_no_harm():
         assert last[1] == pytest.approx(first[1])
 
 
+def test_a_share_is_changed_by_errors_that_cancel_from_the_odds_ratio():
+    shares = {name: ratio_by_stage(admissions(), pipeline, CYCLISTS) for name, pipeline in recording().items()}
+    true_share, by_user = (value for _, value in shares["by road user only"])
+    assert true_share == pytest.approx(share_without_collision(table("total"))[0])
+    assert by_user == pytest.approx(true_share)
+    rates = table("matched").sum(1) / table("total").sum(1)
+    odds = true_share / (1 - true_share) * rates[0] / rates[1]
+    assert shares["by crash only"][-1][1] == pytest.approx(odds / (1 + odds))
+    assert shares["by both together"][-1][1] == pytest.approx(share_without_collision(table("matched"))[0])
+
+
 def test_weighting_by_road_user_restores_totals_and_nothing_else():
     matched, total = table("matched"), table("total")
     weighted = weighted_by_user(matched)
@@ -83,6 +95,6 @@ def test_command_line_output(tmp_path, capsys):
     path = tmp_path / "result.json"
     main(["--repetitions", "3", "--output", str(path)])
     saved = json.loads(path.read_text())
-    assert len(saved["summary"]) == 4
+    assert len(saved["summary"]) == 6
     assert np.isfinite(list(saved["ratios"]["vs motorcyclists"].values())).all()
     assert "police" in capsys.readouterr().out

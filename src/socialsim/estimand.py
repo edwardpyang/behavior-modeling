@@ -1,13 +1,51 @@
 """What a study wants to know. Every experiment must name one."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 import numpy as np
 
 from socialsim.arrays import Array
-from socialsim.estimate import mantel_haenszel_ratio
+from socialsim.estimate import Estimator, Scale, mantel_haenszel, mantel_haenszel_ratio
 from socialsim.world import Groups
+
+
+class Estimand(Protocol):
+    """A question with one true value in any world."""
+
+    @property
+    def measure(self) -> str:
+        """What the number is, such as "odds ratio"."""
+        ...
+
+    @property
+    def scale(self) -> Scale:
+        """Where bias and intervals are computed."""
+        ...
+
+    @property
+    def estimator(self) -> Callable[[Any], tuple[Any, ...]]:
+        """The estimator to use unless another is named."""
+        ...
+
+    def tables(self, counts: Array, groups: Groups) -> Any:
+        """Return what this question needs from [S, I, J] counts, in the form its estimators take."""
+        ...
+
+    def value(self, expected: Array, groups: Groups) -> float:
+        """Return the answer in *expected* counts."""
+        ...
+
+
+def count_events(counts: Array, groups: Groups, actors: Sequence[str], targets: Sequence[str]) -> Array:
+    """Return events in each stratum between any of ``actors`` and any of ``targets``."""
+    for side, used, known in (("actor", actors, groups.actors), ("target", targets, groups.targets)):
+        if unknown := set(used) - set(known):
+            raise ValueError(f"unknown group {sorted(unknown)} on the {side} side; have {known}")
+    rows = counts[:, [groups.actors.index(name) for name in actors]]
+    events: Array = rows[:, :, [groups.targets.index(name) for name in targets]].sum((1, 2))
+    return events
 
 
 @dataclass(frozen=True)
@@ -67,6 +105,21 @@ class OddsRatio:
     scheme: Scheme | None = None
     within: Array | None = field(default=None, compare=False)
 
+    @property
+    def measure(self) -> str:
+        """What the number is."""
+        return "odds ratio"
+
+    @property
+    def scale(self) -> Scale:
+        """Where bias and intervals are computed."""
+        return Scale.LOG
+
+    @property
+    def estimator(self) -> Estimator:
+        """The estimator to use unless another is named."""
+        return mantel_haenszel
+
     def tables(self, counts: Array, groups: Groups) -> Array:
         """Return [S, 2, 2] tables: target then versus, by actor then the other counted actors."""
         if self.scheme is not None:
@@ -75,9 +128,6 @@ class OddsRatio:
             counts = _merge_strata(counts, self.within)
         versus = [name for name in groups.targets if name != self.target] if self.versus is None else list(self.versus)
         counted = list(groups.actors if self.actors_counted is None else self.actors_counted)
-        for side, used, known in (("actor", {self.actor, *counted}, groups.actors), ("target", {self.target, *versus}, groups.targets)):
-            if unknown := used - set(known):
-                raise ValueError(f"unknown group {sorted(unknown)} on the {side} side; have {known}")
         if self.target in versus:
             raise ValueError("target cannot also be in versus")
         if self.actor not in counted:
@@ -85,12 +135,7 @@ class OddsRatio:
         others = [name for name in counted if name != self.actor]
         if not others or not versus:
             raise ValueError("nothing to compare with")
-
-        def total(actors: list[str], targets: list[str]) -> Array:
-            rows = counts[:, [groups.actors.index(name) for name in actors]]
-            return rows[:, :, [groups.targets.index(name) for name in targets]].sum((1, 2))
-
-        cells = [total(actors, targets) for targets in ([self.target], versus) for actors in ([self.actor], others)]
+        cells = [count_events(counts, groups, actors, targets) for targets in ([self.target], versus) for actors in ([self.actor], others)]
         return np.stack(cells, -1).reshape(-1, 2, 2)
 
     def value(self, expected: Array, groups: Groups) -> float:

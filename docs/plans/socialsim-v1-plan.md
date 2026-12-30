@@ -55,10 +55,10 @@ The last two studies each needed interface changes, so the next one was set as a
 
 It passed. [Crash records](../../research/crash_records/README.md) needed no change to `src/`. It is the first study of records that were never made, using published real figures.
 
-That supports calling the interface stable for one kind of question: comparing groups by an odds ratio, with errors in reporting or labeling. It does not cover:
+That supports calling the interface stable for one kind of question: comparing groups by an odds ratio, with errors in reporting or labeling. It did not cover:
 
-- **Shares and rates.** The study's plainest result is a share, 61% against 9%. `Experiment` cannot score an estimator of a share, so the study computes it directly. The death certificate study did the same with age-adjusted rates. Two studies have now wanted this.
-- **Missing labels and repeat people**, which no study has tried on real data.
+- **Shares and rates.** The study's plainest result is a share, 61% against 9%, and the death certificate study's is an age-adjusted rate. Both had to be computed outside `Experiment`. [Added since](shares-and-rates-plan.md).
+- **Missing labels and repeat people**, which no study here has tried on real data.
 
 ## Testing strategy
 
