@@ -60,6 +60,10 @@ That supports calling the interface stable for one kind of question: comparing g
 - **Shares and rates.** The study's plainest result is a share, 61% against 9%, and the death certificate study's is an age-adjusted rate. Both had to be computed outside `Experiment`. [Added since](shares-and-rates-plan.md).
 - **Missing labels and repeat people**, which no study here has tried on real data.
 
+### A second study that fit without changes (2026-12-30)
+
+[COVID-19 contacts](../../research/covid_contacts/README.md) needed no change to `src/`. It is the first study to use the ratio of two shares.
+
 ## Testing strategy
 
 - Estimators: compared with statsmodels, an independent implementation.

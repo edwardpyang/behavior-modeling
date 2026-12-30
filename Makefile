@@ -1,4 +1,4 @@
-.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records clean
+.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts clean
 
 # Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
 # rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
@@ -42,6 +42,10 @@ study-death-certificates:
 # A few seconds.
 study-crash-records:
 	uv run python research/crash_records/crash_records.py --workers $(WORKERS)
+
+# A few seconds.
+study-covid-contacts:
+	uv run python research/covid_contacts/covid_contacts.py --workers $(WORKERS)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

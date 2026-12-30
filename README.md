@@ -125,6 +125,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/crash_records](research/crash_records/README.md) uses hospital admissions in England that were matched to police records. Of cyclists admitted, 61% were hurt without colliding with anything. In police records it is 9%, and weighting cyclists up does not change that, because what police miss depends on the road user and the crash together.
 
+### Does testing decide who seems to spread COVID-19?
+
+[research/covid_contacts](research/covid_contacts/README.md) uses contact tracing from Zhejiang, China. Contacts of patients with symptoms were infected four times as often. Had only contacts with symptoms been tested, it could have looked like eight times, and a difference of two could have appeared from nothing.
+
 The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
