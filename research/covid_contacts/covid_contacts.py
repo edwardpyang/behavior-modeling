@@ -14,8 +14,22 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy import stats
 
-from socialsim import ActorLabelError, AgentEngine, Analysis, Cell, Experiment, OddsRatio, Pipeline, Share, World, ratio_by_stage, standardized
+from socialsim import (
+    ActorLabelError,
+    AgentEngine,
+    Analysis,
+    Cell,
+    Experiment,
+    Measurement,
+    OddsRatio,
+    Pipeline,
+    Share,
+    World,
+    ratio_by_stage,
+    standardized,
+)
 from socialsim.arrays import Array
 
 OUTCOMES = ("infected", "not infected")
@@ -31,6 +45,11 @@ SILENT = 61
 # The source gives this adjusted ratio for mild and for moderate illness, and no counts.
 SILENT_RATIO = 0.3
 SILENT_RATIO_INTERVALS = ((0.1, 0.9), (0.1, 0.8))
+# Two other studies of the same question: infected contacts and all contacts, for patients without symptoms and with.
+# Hunan: Hu et al. (2021), Nature Communications 12, 1533, Table 2. https://pmc.ncbi.nlm.nih.gov/articles/PMC7943579
+# Ningbo: Chen et al. (2020), Chinese Journal of Epidemiology 41(5), 667-671 (in Chinese). It gives 132 of 2,147 in
+# all, 6.30% and 4.11%. A review gives 6 of 146: https://www.cebm.net/?p=19848. Ningbo is in Zhejiang.
+OTHER_STUDIES = {"Hunan": ((15, 898), (194, 7_261)), "Ningbo": ((6, 146), (132 - 6, 2_147 - 146))}
 
 SPREAD = Share("infected", "symptoms", versus=("no symptoms",))
 SPREAD_ODDS = OddsRatio("infected", "symptoms")
@@ -41,6 +60,25 @@ TENDENCIES = (0.0, 0.1, 0.25)
 def observed() -> Array:
     """Return the source's contacts, by outcome and by whether the patient had symptoms."""
     return np.stack([INFECTED, CONTACTS - INFECTED])
+
+
+def measure(infected: Array, contacts: Array) -> Measurement:
+    """Return how much higher the risk is from patients with symptoms, given both groups' counts."""
+    return standardized(SPREAD.tables(np.stack([infected, contacts - infected])[None], truth().groups))
+
+
+def elsewhere() -> dict[str, tuple[Measurement, float]]:
+    """Return the ratio in each other study, and the p-value of its difference from Zhejiang's.
+
+    The p-values treat contacts and studies as independent. Ningbo's contacts may be among Zhejiang's.
+    """
+    here = measure(INFECTED, CONTACTS)
+    found = {}
+    for name, counts in OTHER_STUDIES.items():
+        there = measure(*np.array(counts, float).T)
+        distance = (here.point - there.point) / np.hypot(here.se, there.se)
+        found[name] = there, float(2 * stats.norm.sf(abs(distance)))
+    return found
 
 
 def missed(ratio: float) -> Array:
@@ -115,11 +153,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output", type=Path, help="Write the results and manifest here as JSON.")
     args = parser.parse_args(argv)
 
-    measured = standardized(SPREAD.tables(observed()[None], truth().groups))
+    measured = measure(INFECTED, CONTACTS)
     low, high = measured.interval()
     print("Risk to a contact when the patient has symptoms, over the risk when the patient has none\n")
     print(f"  as measured: {measured.value:.2f} ({low:.2f} to {high:.2f}), p = {measured.p:.1g}")
     print(f"  missing the same share for all: {recorded(np.full(2, SILENT / INFECTED.sum())):.2f}")
+
+    others = elsewhere()
+    for name, (there, differs) in others.items():
+        ends = there.interval()
+        print(f"  {name}: {there.value:.2f} ({ends[0]:.2f} to {ends[1]:.2f}), p = {there.p:.2f}; differs from the first with p = {differs:.3f}")
 
     print("\nTesting contacts only if they have symptoms (smallest ratio possible: " + f"{smallest_ratio():.2f})")
     print("  ratio  infections missed: patient without symptoms, with symptoms  recorded  recorded if truly 1")
@@ -141,6 +184,7 @@ def main(argv: list[str] | None = None) -> None:
         summary = [row._asdict() for row in results.summary()]
         saved = {
             "measured": [measured.value, low, high, measured.p],
+            "elsewhere": {name: [there.value, *there.interval(), there.p, differs] for name, (there, differs) in others.items()},
             "by_ratio": table,
             "explained": explained,
             "summary": summary,

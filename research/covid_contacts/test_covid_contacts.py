@@ -8,11 +8,13 @@ from covid_contacts import (
     INFECTED,
     MILD,
     MODERATE,
+    OTHER_STUDIES,
     SILENT,
     SILENT_RATIO,
     SILENT_RATIO_INTERVALS,
     SPREAD,
     SPREAD_ODDS,
+    elsewhere,
     main,
     missed,
     observed,
@@ -78,6 +80,24 @@ def test_the_measured_difference_is_significant():
     found = standardized(SPREAD.tables(observed()[None], truth().groups))
     assert found.p < 0.001
     assert found.interval()[0] > 2
+
+
+def test_other_studies_match_their_published_figures():
+    for name, percent in {"Hunan": (1.7, 2.7), "Ningbo": (4.11, 6.30)}.items():
+        for (infected, contacts), shown in zip(OTHER_STUDIES[name], percent, strict=True):
+            assert 100 * infected / contacts == pytest.approx(shown, abs=0.05)
+    (silent, few), (rest, many) = OTHER_STUDIES["Ningbo"]
+    assert (silent + rest) / (few + many) == pytest.approx(0.0615, abs=5e-5)
+
+
+def test_other_studies_found_smaller_ratios():
+    found = elsewhere()
+    hunan, ningbo = found["Hunan"], found["Ningbo"]
+    assert hunan[0].value == pytest.approx(1.60, abs=0.005)
+    assert ningbo[0].value == pytest.approx(1.53, abs=0.005)
+    assert min(hunan[0].p, ningbo[0].p) > 0.05
+    assert hunan[1] == pytest.approx(0.024, abs=0.001)
+    assert ningbo[1] == pytest.approx(0.061, abs=0.001)
 
 
 def test_simulated_studies():

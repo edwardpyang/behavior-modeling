@@ -146,7 +146,7 @@ Both use the same observation kernel and give the same expected counts.
 
 ### Does testing decide who seems to spread COVID-19?
 
-[research/covid_contacts](research/covid_contacts/README.md) uses contact tracing from Zhejiang, China. Contacts of patients with symptoms were infected four times as often. Had only contacts with symptoms been tested, it could have looked like eight times, and a difference of two could have appeared from nothing.
+[research/covid_contacts](research/covid_contacts/README.md) uses contact tracing from Zhejiang, China. Contacts of patients with symptoms were infected four times as often, though two other studies found about 1.6 times. Had only contacts with symptoms been tested, it could have looked like eight times, and a difference of two could have appeared from nothing.
 
 ### Does incomplete tracing hide superspreading?
 

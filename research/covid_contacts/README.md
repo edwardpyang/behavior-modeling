@@ -35,6 +35,21 @@ People infected by a patient without symptoms were also more likely to have none
 
 **Could this explain the measured 3.99?** Suppose, as the worst case, that Zhejiang had in fact tested by symptoms and there was no true difference. The published ratio would have to be 0.21, not 0.3, to give 3.99. It would only have to be 0.28 to give 2.20, the low end of the interval. Contacts there were tested regularly, so the real effect should be smaller than this worst case.
 
+### Other studies found less
+
+| Study           | Patient without symptoms | Patient with symptoms |               Ratio |
+| --------------- | -----------------------: | --------------------: | ------------------: |
+| Zhejiang (here) |       1.0% (11 of 1,098) |   4.0% (316 of 7,901) | 3.99 (2.20 to 7.26) |
+| Hunan           |         1.7% (15 of 898) |   2.7% (194 of 7,261) | 1.60 (0.95 to 2.69) |
+| Ningbo          |          4.1% (6 of 146) |   6.3% (126 of 2,001) | 1.53 (0.69 to 3.42) |
+
+- **Hunan's ratio is significantly lower than Zhejiang's** (p = 0.024). Ningbo's is not (p = 0.061), and its own interval is wide. Neither ratio alone is significantly different from 1.
+- **So 3.99 may be high.** The table of testing errors above starts from it. The errors multiply whatever the true ratio is, so testing by symptoms would still about double it at the published 0.3.
+- **Testing by symptoms does not explain why Hunan is lower.** Hunan tested only contacts with symptoms until February 7, 2020. By the argument above, that should raise its ratio.
+- **The studies are not fully comparable.** Ningbo is a city in Zhejiang, so some contacts may be in both. The studies differ in who counts as a contact, and in how patients without symptoms were found.
+
+### What the counts leave out
+
 **Contacts of one patient are not independent.** Some patients infect many people and most infect few. If 25% of contacts' outcomes followed the patient's own fixed tendency, 95% intervals would hold the truth 88% of the time. At 10% it would be 94%. These shares are assumed. The source does not report how much patients varied within each group.
 
 ## Limits
@@ -48,4 +63,6 @@ People infected by a patient without symptoms were also more likely to have none
 ## Sources
 
 - Ge Y, Martinez L, Sun S, et al. [COVID-19 Transmission Dynamics Among Close Contacts of Index Patients With COVID-19: A Population-Based Cohort Study in Zhejiang Province, China](https://pmc.ncbi.nlm.nih.gov/articles/PMC8383161). JAMA Internal Medicine 181(10), 2021. Table 2 and the text.
+- Hunan: Hu S, Wang W, Wang Y, et al. [Infectivity, susceptibility, and risk factors associated with SARS-CoV-2 transmission under intensive contact tracing in Hunan, China](https://pmc.ncbi.nlm.nih.gov/articles/PMC7943579). Nature Communications 12, 2021. Table 2.
+- Ningbo: Chen Y, Wang AH, Yi B, et al. 宁波市新型冠状病毒肺炎密切接触者感染流行病学特征分析 (Epidemiological characteristics of infection in COVID-19 close contacts in Ningbo city). Chinese Journal of Epidemiology 41(5), 2020. The paper was not opened: counts are from its abstract and a [review](https://www.cebm.net/study/covid-19-epidemiological-characteristics-of-covid-19-close-contacts-in-ningbo-city/).
 - Yichang's testing policy: [Emerging Infectious Diseases 27(9), 2021](https://wwwnc.cdc.gov/eid/article/27/9/20-2035_article).
