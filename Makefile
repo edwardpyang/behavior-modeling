@@ -26,7 +26,7 @@ typecheck:
 test:
 	uv run pytest
 
-# About two minutes on two cores.
+# About four minutes on two cores.
 WORKERS ?= 2
 study-repeat-people:
 	uv run python research/repeat_people/repeat_people.py --workers $(WORKERS)

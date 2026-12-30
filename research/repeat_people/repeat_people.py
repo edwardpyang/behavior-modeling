@@ -8,6 +8,7 @@ import json
 import sys
 from itertools import product
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -19,6 +20,7 @@ ZONES, STRATA_PER_ZONE = 12, 100
 EVENTS = 25_000
 WORLD_SEED = 2026
 
+SIDES: tuple[Literal["actor", "target"], ...] = ("actor", "target")
 PEOPLE = (100, 1_000)
 CONCENTRATIONS = {"even": np.inf, "uneven": 0.1}
 HABITS = (0.0, 0.25, 0.5, 0.9)
@@ -36,10 +38,10 @@ def made_up_world() -> World:
 
 
 def cells(world: World) -> dict[str, Cell]:
-    """Return one cell per combination of pool size, unevenness and habit."""
+    """Return one cell per combination of repeated side, pool size, unevenness and habit."""
     return {
-        f"{people} people, {name}, habit {habit}": Cell(world, engine=AgentEngine(people, concentration, habit))
-        for people, (name, concentration), habit in product(PEOPLE, CONCENTRATIONS.items(), HABITS)
+        f"repeat {side}s, {people} people, {name}, habit {habit}": Cell(world, engine=AgentEngine(people, concentration, habit, side))
+        for side, people, (name, concentration), habit in product(SIDES, PEOPLE, CONCENTRATIONS.items(), HABITS)
     }
 
 
