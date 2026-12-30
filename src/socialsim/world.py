@@ -25,7 +25,8 @@ class World:
 
     ``actors`` and ``targets`` describe exposure: who is available in each stratum. ``affinity`` is
     everything that ties particular groups together beyond exposure. All ones means no association
-    within any stratum, which is the null hypothesis. ``zones`` says which strata share the same people
+    within any stratum, which is the null hypothesis. It is ``[I, J]`` for ties that hold everywhere, or
+    ``[S, I, J]`` for ties that differ between strata. ``zones`` says which strata share the same people
     (see ``AgentEngine``); by default each stratum has its own.
 
     The sides need not be people. An actor "group" can be an outcome, such as referred or not referred.
@@ -68,8 +69,8 @@ class World:
             affinity=np.ones(shape) if affinity is None else np.array(affinity, float),
             zones=np.arange(strata) if zones is None else np.array(zones, int),
         )
-        if world.affinity.shape != shape:
-            raise ValueError(f"affinity must have shape {shape}")
+        if world.affinity.shape not in (shape, (strata, *shape)):
+            raise ValueError(f"affinity must have shape {shape} or {(strata, *shape)}")
         if world.zones.shape != (strata,):
             raise ValueError(f"zones must have shape {(strata,)}")
         for name in ("intensity", "actors", "targets", "affinity"):
@@ -101,18 +102,20 @@ class World:
         actors, targets = self.groups
         return self.create(actors, self.intensity, self.actors, self.targets, affinity, self.zones, target_groups=targets)
 
-    def with_odds_ratio(self, actor: str, target: str, value: float, *, hold_target_totals: bool = False) -> Self:
+    def with_odds_ratio(self, actor: str, target: str, value: float | Array, *, hold_target_totals: bool = False) -> Self:
         """Multiply one pair's affinity, which multiplies its odds ratio against all other pairs.
 
-        By default this adds or removes events of that pair, so the target group's total changes too. Set
-        ``hold_target_totals`` to keep each stratum's expected events per target group as they are and change
-        only who the actors are. Use it for power at a fixed sample size; otherwise a larger odds ratio also
-        brings more data.
+        ``value`` is one number, or one for each stratum. By default this adds or removes events of that
+        pair, so the target group's total changes too. Set ``hold_target_totals`` to keep each stratum's
+        expected events per target group as they are and change only who the actors are. Use it for power at a
+        fixed sample size; otherwise a larger odds ratio also brings more data.
         """
         if actor not in self.groups.actors or target not in self.groups.targets:
             raise ValueError(f"unknown pair {(actor, target)}; have {self.groups}")
         affinity = self.affinity.copy()
-        affinity[self.groups.actors.index(actor), self.groups.targets.index(target)] *= value
+        if np.ndim(value):
+            affinity = np.broadcast_to(affinity, (self.n_strata, *self.affinity.shape[-2:])).copy()
+        affinity[..., self.groups.actors.index(actor), self.groups.targets.index(target)] *= value
         changed = self.with_affinity(affinity)
         return changed._with_target_totals(self.expected().sum(1)) if hold_target_totals else changed
 
@@ -130,5 +133,6 @@ class World:
 
     def expected(self) -> Array:
         """Return expected true events, [S, I, J]."""
-        events: Array = np.einsum("s,si,sj,ij->sij", self.intensity, self.actors, self.targets, self.affinity)
+        affinity = "sij" if self.affinity.ndim == 3 else "ij"
+        events: Array = np.einsum(f"s,si,sj,{affinity}->sij", self.intensity, self.actors, self.targets, self.affinity)
         return events

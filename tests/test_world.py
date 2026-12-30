@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from socialsim import OddsRatio, World
+from socialsim import OddsRatio, Pipeline, World, equivalent_null
 
 PAIR = OddsRatio("A", "C", versus=("A",))
 
@@ -48,3 +48,24 @@ def test_sides_can_have_different_groups():
     assert OddsRatio("yes", "Y", versus=("X",)).value(changed.expected(), world.groups) == pytest.approx(0.5)
     with pytest.raises(ValueError, match="unknown pair"):
         world.with_odds_ratio("X", "yes", 2)
+
+
+def test_an_odds_ratio_can_differ_between_strata(world):
+    ratios = np.linspace(0.5, 2, 6)
+    changed = world.with_odds_ratio("A", "C", ratios, hold_target_totals=True)
+    before, after = PAIR.tables(world.expected(), world.groups), PAIR.tables(changed.expected(), world.groups)
+
+    def odds_ratios(tables):
+        return tables[:, 0, 0] * tables[:, 1, 1] / (tables[:, 0, 1] * tables[:, 1, 0])
+
+    assert odds_ratios(after) == pytest.approx(ratios * odds_ratios(before))
+    assert np.allclose(changed.expected().sum(1), world.expected().sum(1))
+    with pytest.raises(ValueError, match="affinity must have shape"):
+        world.with_affinity(np.ones((5, 3, 3)))
+
+
+def test_equivalent_null_when_the_association_differs_between_strata(world):
+    changed = world.with_odds_ratio("A", "C", np.linspace(0.5, 2, 6))
+    null, pipe = equivalent_null(changed, Pipeline())
+    assert np.allclose(pipe.expected(null.expected()), Pipeline().expected(changed.expected()))
+    assert PAIR.value(null.expected(), null.groups) == pytest.approx(1)
