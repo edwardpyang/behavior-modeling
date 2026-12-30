@@ -12,7 +12,7 @@ import numpy as np
 
 from socialsim import rng
 
-SCHEMA = 1
+SCHEMA = 2
 # Larger arrays are identified by checksum instead of being written out.
 MAX_INLINE_VALUES = 64
 

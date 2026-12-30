@@ -39,12 +39,12 @@ def _probabilities(values: ArrayLike, name: str, shape: tuple[int, ...]) -> Arra
         raise ValueError(f"{name} has shape {array.shape}, which does not fit {shape}") from err
 
 
-def _confusion(values: ArrayLike, size: int) -> Array:
+def _confusion(values: ArrayLike, other: int, size: int) -> Array:
     """Return [other party's group, label, recorded label], where a missing label stays missing."""
-    table = _probabilities(values, "confusion", (size, size, size))
+    table = _probabilities(values, "confusion", (other, size, size))
     if not np.allclose(table.sum(-1), 1):
         raise ValueError("each confusion row must sum to 1")
-    padded = np.zeros((size, size + 1, size + 1))
+    padded = np.zeros((other, size + 1, size + 1))
     padded[:, :size, :size] = table
     padded[:, size, size] = 1
     return padded
@@ -58,8 +58,7 @@ class Reporting:
 
     def apply(self, kernel: Array) -> Array:
         """Thin each true pair."""
-        size = kernel.shape[0]
-        return kernel * _probabilities(self.prob, "prob", (size, size))[:, :, None, None]
+        return kernel * _probabilities(self.prob, "prob", kernel.shape[:2])[:, :, None, None]
 
 
 @dataclass(frozen=True)
@@ -70,7 +69,8 @@ class ActorLabelError:
 
     def apply(self, kernel: Array) -> Array:
         """Relabel actors."""
-        relabeled: Array = np.einsum("ijab,jac->ijcb", kernel, _confusion(self.confusion, kernel.shape[0]))
+        actors, targets = kernel.shape[:2]
+        relabeled: Array = np.einsum("ijab,jac->ijcb", kernel, _confusion(self.confusion, targets, actors))
         return relabeled
 
 
@@ -82,7 +82,8 @@ class TargetLabelError:
 
     def apply(self, kernel: Array) -> Array:
         """Relabel targets."""
-        relabeled: Array = np.einsum("ijab,ibc->ijac", kernel, _confusion(self.confusion, kernel.shape[0]))
+        actors, targets = kernel.shape[:2]
+        relabeled: Array = np.einsum("ijab,ibc->ijac", kernel, _confusion(self.confusion, actors, targets))
         return relabeled
 
 
@@ -95,14 +96,13 @@ class MissingLabel:
 
     def apply(self, kernel: Array) -> Array:
         """Move probability from known labels to the missing index."""
-        size = kernel.shape[0]
-        actor = _probabilities(self.actor, "actor", (size, size))[:, :, None]
-        target = _probabilities(self.target, "target", (size, size))[:, :, None]
+        actor = _probabilities(self.actor, "actor", kernel.shape[:2])[:, :, None]
+        target = _probabilities(self.target, "target", kernel.shape[:2])[:, :, None]
         result = kernel.copy()
-        result[:, :, size, :] += actor * result[:, :, :size, :].sum(2)
-        result[:, :, :size, :] *= 1 - actor[..., None]
-        result[:, :, :, size] += target * result[:, :, :, :size].sum(3)
-        result[:, :, :, :size] *= 1 - target[..., None]
+        result[:, :, -1, :] += actor * result[:, :, :-1, :].sum(2)
+        result[:, :, :-1, :] *= 1 - actor[..., None]
+        result[:, :, :, -1] += target * result[:, :, :, :-1].sum(3)
+        result[:, :, :, :-1] *= 1 - target[..., None]
         return result
 
 
@@ -112,18 +112,18 @@ class Pipeline:
 
     stages: tuple[Stage, ...] = ()
 
-    def kernel(self, size: int) -> Array:
-        """Compose the stages for ``size`` groups."""
-        kernel = np.zeros((size, size, size + 1, size + 1))
-        actor, target = np.indices((size, size))
+    def kernel(self, n_actors: int, n_targets: int) -> Array:
+        """Compose the stages, [I, J, I+1, J+1]."""
+        kernel = np.zeros((n_actors, n_targets, n_actors + 1, n_targets + 1))
+        actor, target = np.indices((n_actors, n_targets))
         kernel[actor, target, actor, target] = 1
         for stage in self.stages:
             kernel = stage.apply(kernel)
         return kernel
 
     def expected(self, truth: Array) -> Array:
-        """Return expected records [S, G+1, G+1] for expected true events [S, G, G]."""
-        recorded: Array = np.einsum("sij,ijab->sab", truth, self.kernel(truth.shape[1]))
+        """Return expected records [S, I+1, J+1] for expected true events [S, I, J]."""
+        recorded: Array = np.einsum("sij,ijab->sab", truth, self.kernel(*truth.shape[1:]))
         return recorded
 
 

@@ -14,7 +14,7 @@ from socialsim.estimate import (
 from socialsim.experiment import Analysis, Cell, Experiment, Results, Summary
 from socialsim.identify import bounds_given_recording, equivalent_null, ratio_by_stage, recording_ratio_to_explain
 from socialsim.observe import ActorLabelError, MissingLabel, Pipeline, Reporting, Stage, TargetLabelError, complete_cases
-from socialsim.world import World
+from socialsim.world import Groups, World
 
 __all__ = [
     "NOT_ESTIMABLE",
@@ -29,6 +29,7 @@ __all__ = [
     "Estimate",
     "Estimator",
     "Experiment",
+    "Groups",
     "MissingLabel",
     "OddsRatio",
     "Pipeline",

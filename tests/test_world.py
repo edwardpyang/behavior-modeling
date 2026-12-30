@@ -38,3 +38,13 @@ def test_null_from_counts_keeps_the_margins():
     expected = World.null_from_counts(["A", "B", "C"], counts).expected()
     assert np.allclose(expected.sum(1), counts.sum(1))
     assert np.allclose(expected.sum(2), counts.sum(2))
+
+
+def test_sides_can_have_different_groups():
+    world = World.create(["yes", "no"], [100], [0.3, 0.7], [0.5, 0.3, 0.2], target_groups=["X", "Y", "Z"])
+    assert world.groups == (("yes", "no"), ("X", "Y", "Z"))
+    assert world.expected().shape == (1, 2, 3)
+    changed = world.with_odds_ratio("yes", "Y", 0.5, hold_target_totals=True)
+    assert OddsRatio("yes", "Y", versus=("X",)).value(changed.expected(), world.groups) == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="unknown pair"):
+        world.with_odds_ratio("X", "yes", 2)

@@ -21,13 +21,13 @@ def test_perfect_observation_changes_nothing(world):
 
 
 def test_only_reporting_loses_events():
-    k = Pipeline(full_pipeline().stages[1:]).kernel(3)
+    k = Pipeline(full_pipeline().stages[1:]).kernel(3, 3)
     assert np.allclose(k.sum((2, 3)), 1)
     assert (k >= 0).all()
 
 
 def test_missing_label_rates():
-    k = Pipeline((MissingLabel(actor=0.2, target=0.1),)).kernel(3)
+    k = Pipeline((MissingLabel(actor=0.2, target=0.1),)).kernel(3, 3)
     assert k[0, 1, 3, :].sum() == pytest.approx(0.2)
     assert k[0, 1, :, 3].sum() == pytest.approx(0.1)
     assert k[0, 1, 3, 3] == pytest.approx(0.02)
@@ -71,6 +71,6 @@ def test_tipping_point_is_the_estimate():
 
 def test_invalid_probabilities_are_rejected():
     with pytest.raises(ValueError):
-        Pipeline((Reporting(1.2),)).kernel(3)
+        Pipeline((Reporting(1.2),)).kernel(3, 3)
     with pytest.raises(ValueError):
-        Pipeline((ActorLabelError(np.ones((3, 3)) / 2),)).kernel(3)
+        Pipeline((ActorLabelError(np.ones((3, 3)) / 2),)).kernel(3, 3)

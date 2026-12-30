@@ -6,7 +6,7 @@ import pytest
 from statsmodels.discrete.conditional_models import ConditionalLogit
 from statsmodels.stats.contingency_tables import StratifiedTable
 
-from socialsim import OddsRatio, Scheme, conditional_logit, generalized_cmh, mantel_haenszel
+from socialsim import OddsRatio, Scheme, World, conditional_logit, generalized_cmh, mantel_haenszel
 
 
 def test_mantel_haenszel_matches_statsmodels(sparse):
@@ -64,3 +64,27 @@ def test_bad_questions_are_rejected(world):
         OddsRatio("Z", "B", actors_counted=("Z", "A")).value(mu, g)
     with pytest.raises(ValueError, match="two categories"):
         Scheme("bad", {"x": ["A"], "y": ["A", "B"]}).apply(mu, g)
+
+
+def test_within_merges_strata_before_comparing(world):
+    mu, labels = world.expected(), np.array([1, 1, 0, 0, 0, 1])
+    merged = np.stack([mu[labels == 0].sum(0), mu[labels == 1].sum(0)])
+    question = OddsRatio("A", "B", versus=("C",))
+    coarse = OddsRatio("A", "B", versus=("C",), within=labels)
+    assert np.allclose(coarse.tables(mu, world.groups), question.tables(merged, world.groups))
+    with pytest.raises(ValueError, match="one label per stratum"):
+        OddsRatio("A", "B", within=labels[:2]).tables(mu, world.groups)
+
+
+def test_merging_can_create_a_gap_that_no_stratum_has():
+    counts = np.array([[[80.0, 20], [80, 20]], [[2, 18], [18, 162]]])
+    world = World.null_from_counts(["yes", "no"], counts, target_groups=["X", "Y"])
+    fine, coarse = OddsRatio("yes", "Y"), OddsRatio("yes", "Y", within=np.zeros(2))
+    assert fine.value(world.expected(), world.groups) == pytest.approx(1)
+    assert abs(np.log(coarse.value(world.expected(), world.groups))) > 0.2
+
+
+def test_scheme_needs_matching_sides():
+    world = World.create(["yes", "no"], [10], [0.5, 0.5], [0.5, 0.5], target_groups=["X", "Y"])
+    with pytest.raises(ValueError, match="same groups on both sides"):
+        OddsRatio("yes", "yes", scheme=Scheme("s", {"yes": ["yes"], "no": ["no"]})).value(world.expected(), world.groups)

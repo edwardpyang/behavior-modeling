@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 import pytest
-from repeat_people import GROUPS, QUESTION, made_up_world, main, repeat_share
+from repeat_people import QUESTION, made_up_world, main, repeat_share
 
 from socialsim import AgentEngine, Analysis, Cell, Experiment
 
@@ -10,7 +10,7 @@ from socialsim import AgentEngine, Analysis, Cell, Experiment
 def test_every_cell_is_null():
     world = made_up_world()
     assert world.expected().sum() == pytest.approx(25_000)
-    assert QUESTION.value(world.expected(), GROUPS) == pytest.approx(1)
+    assert QUESTION.value(world.expected(), world.groups) == pytest.approx(1)
 
 
 @pytest.mark.parametrize("side", ["actor", "target"])

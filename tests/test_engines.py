@@ -5,7 +5,7 @@ import pytest
 from scipy import stats
 
 from observation_support import full_pipeline
-from socialsim import AgentEngine, AggregateEngine
+from socialsim import ActorLabelError, AgentEngine, AggregateEngine, MissingLabel, Pipeline, Reporting, TargetLabelError, World
 
 ENGINES = {
     "aggregate": AggregateEngine(),
@@ -64,3 +64,25 @@ def test_low_concentration_means_more_repeats(world):
         return c[: len(c) // 10].sum() / c.sum()
 
     assert top_share(0.2) > 0.4 > top_share(np.inf)
+
+
+@pytest.mark.parametrize("name", ENGINES)
+def test_engines_match_theory_when_the_sides_differ(name):
+    world = World.create(
+        ["yes", "no"], [300, 200], [[0.3, 0.7], [0.6, 0.4]], [[0.5, 0.3, 0.2], [0.2, 0.3, 0.5]], zones=[0, 0], target_groups=["X", "Y", "Z"]
+    ).with_odds_ratio("yes", "Z", 0.5)
+    pipe = Pipeline(
+        (
+            Reporting(np.array([[0.9, 0.5, 0.7], [0.6, 0.8, 0.9]])),
+            ActorLabelError(np.array([[[0.9, 0.1], [0, 1]], [[0.7, 0.3], [0, 1]], [[0.8, 0.2], [0.1, 0.9]]])),
+            TargetLabelError(np.array([[0.9, 0.1, 0], [0, 1, 0], [0, 0.2, 0.8]])),
+            MissingLabel(actor=0.1, target=np.array([[0, 0.1, 0.2], [0.3, 0, 0]])),
+        )
+    )
+    r, n = np.random.default_rng(13), 1500
+    got = np.array([ENGINES[name].draw(world, pipe, r).recorded for _ in range(n)])
+    want = pipe.expected(world.expected())
+    assert got.shape[1:] == want.shape == (2, 3, 4)
+    se = got.std(0, ddof=1) / n**0.5
+    z = (got.mean(0) - want) / np.where(se > 0, se, 1)
+    assert np.abs(z).max() < 5

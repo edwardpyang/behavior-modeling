@@ -16,7 +16,7 @@ UNRECORDED = -1
 class Draw:
     """One simulated dataset.
 
-    ``truth`` is [S, G, G]. ``recorded`` is [S, G+1, G+1], where the last index means "missing".
+    ``truth`` is [S, I, J]. ``recorded`` is [S, I+1, J+1], where the last index means "missing".
     ``events`` has one entry per true event, from engines that track them.
     """
 
@@ -39,15 +39,15 @@ class AggregateEngine:
 
     def draw(self, world: World, pipeline: Pipeline, rng: Generator) -> Draw:
         """Draw Poisson true counts, then split each cell between its possible records."""
-        size = len(world.groups)
         truth = rng.poisson(world.expected())
-        kernel = pipeline.kernel(size).reshape(size, size, -1)
+        shape = truth.shape[1:]
+        kernel = pipeline.kernel(*shape).reshape(*shape, -1)
         outcomes = np.concatenate([kernel, np.clip(1 - kernel.sum(-1, keepdims=True), 0, 1)], -1)
         outcomes /= outcomes.sum(-1, keepdims=True)
-        recorded = np.zeros((world.n_strata, (size + 1) ** 2), int)
-        for actor, target in np.ndindex(size, size):
+        recorded = np.zeros((world.n_strata, kernel.shape[-1]), int)
+        for actor, target in np.ndindex(*shape):
             recorded += rng.multinomial(truth[:, actor, target], outcomes[actor, target])[:, :-1]
-        return Draw(truth, recorded.reshape(-1, size + 1, size + 1))
+        return Draw(truth, recorded.reshape(-1, shape[0] + 1, shape[1] + 1))
 
 
 @dataclass(frozen=True)
@@ -78,27 +78,27 @@ class AgentEngine:
 
     def draw(self, world: World, pipeline: Pipeline, rng: Generator) -> Draw:
         """Draw events one by one, assign each to a person, and observe each one."""
-        size = len(world.groups)
         rates = world.expected()
+        n_actors, n_targets = rates.shape[1:]
         if self.persistent == "target":
             rates = rates.transpose(0, 2, 1)
         counts = rng.poisson(rates.sum(2))
         stratum, own = (np.repeat(index.ravel(), counts.ravel()) for index in np.indices(counts.shape))
 
         _, zone = np.unique(world.zones, return_inverse=True)
-        person = self._assign_people(zone[stratum] * size + own, (int(zone.max()) + 1) * size, rng)
+        person = self._assign_people(zone[stratum] * rates.shape[1] + own, (int(zone.max()) + 1) * rates.shape[1], rng)
         other = self._other_party(rates, stratum, own, person, rng)
         actor, target = (own, other) if self.persistent == "actor" else (other, own)
 
-        cells = (size + 1) ** 2
-        cumulative = np.cumsum(pipeline.kernel(size).reshape(size, size, cells), -1)
+        cells = (n_actors + 1) * (n_targets + 1)
+        cumulative = np.cumsum(pipeline.kernel(n_actors, n_targets).reshape(n_actors, n_targets, cells), -1)
         outcome = (rng.random(stratum.size)[:, None] >= cumulative[actor, target]).sum(1)
         kept = outcome < cells
         recorded = np.bincount(stratum[kept] * cells + outcome[kept], minlength=world.n_strata * cells)
-        truth = np.bincount((stratum * size + actor) * size + target, minlength=world.n_strata * size**2)
+        truth = np.bincount((stratum * n_actors + actor) * n_targets + target, minlength=world.n_strata * n_actors * n_targets)
         return Draw(
-            truth.reshape(-1, size, size),
-            recorded.reshape(-1, size + 1, size + 1),
+            truth.reshape(-1, n_actors, n_targets),
+            recorded.reshape(-1, n_actors + 1, n_targets + 1),
             {"stratum": stratum, "person": person, "actor": actor, "target": target, "record": np.where(kept, outcome, UNRECORDED)},
         )
 
