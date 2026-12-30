@@ -44,6 +44,12 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 **Named random streams.** The key is seed, repetition, component and cell name. Adding a cell or a worker changes nothing else. `common_random_numbers` drops the cell name on purpose.
 
+**Contagion has its own world.** `World` draws events that do not affect each other, so `Outbreak` stands beside it. An experiment runs any condition that can state its truth, its expected records and a random draw. Questions check which kind of records they get.
+
+**Expected records stay exact for outbreaks.** Tracing is a linear change to the distribution of infections per case. Every recorded cluster is itself a chain in which each case has only its recorded infections, so cluster sizes are exact too, even when links and cases are both missed.
+
+**Unevenness needs a source.** The same mean and dispersion can come from settings that differ or from people who differ (`Outbreak.person`). Complete records of totals look alike, and incomplete tracing changes them in different ways. Do not assume one without saying so.
+
 ## Assumptions and omissions
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
@@ -52,6 +58,9 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 - `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - `Rate` treats its population as known and right.
+- `Outbreak` has no time, no immunity, and no limit on contacts except `most` for each setting. Tracing one link does not depend on others.
+- `Dispersion` is the negative binomial closest to the counts. When settings differ a lot the counts are not negative binomial, and the usual intervals are too narrow.
+- `ClusterReproduction` assumes that each cluster is a whole chain that has ended.
 - The error of a standardized share or rate is too small when most strata have no events. The coverage column shows when this matters.
 - Interval coverage is for the *true* value. It falls when recording is biased, even if the standard error is right.
 

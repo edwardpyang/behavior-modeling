@@ -47,6 +47,7 @@ Never run `mdformat` on `.skills/**/SKILL.md`. It destroys the frontmatter.
 Breaking one of these gives wrong answers without an error. [docs/design.md](docs/design.md) has the reasons.
 
 - **One kernel.** Every engine takes its observation probabilities from `Pipeline.kernel()`.
+- **Outbreak draws agree with expected records.** `tests/test_outbreak.py` checks both kinds of cell with links and cases missed.
 - **Engines agree on expected counts.** Each must match `World.expected()` for every setting. `tests/test_engines.py` checks this; add new engines there.
 - **Streams are named.** Get randomness from `rng.stream(seed, repetition, component, scope)`. Never seed from a worker, a loop position or the clock.
 - **Results do not depend on worker count**, or on which other cells are in the experiment.

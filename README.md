@@ -106,6 +106,25 @@ true odds ratios: 1.5 and 1.0
 
 `recording_ratio_to_explain` turns a real estimate into the unequal recording that would explain it away.
 
+### Contagion
+
+Events can also cause events. An `Outbreak` says how many people each case infects in each setting, and `Tracing` says what contact tracing sees:
+
+```python
+outbreak = Outbreak.create(["home", "elsewhere"], mean=[0.3, 0.3], dispersion=[2.0, 0.1], cases=300)
+for name, tracing in {"complete": Tracing(), "home first": Tracing(links=[1.0, 0.25])}.items():
+    cell = OutbreakCell(outbreak, tracing)
+    mean, dispersion = (ask.value(cell.recorded(), cell.groups) for ask in (Reproduction(), Dispersion()))
+    print(f"{name:10s} mean {mean:.2f}, dispersion {dispersion:.2f}")
+```
+
+```text
+complete   mean 0.60, dispersion 0.55
+home first mean 0.38, dispersion 1.47
+```
+
+A small dispersion means that a few cases cause most infections. Here incomplete tracing hides that. `ChainCell` follows whole chains and the clusters that tracing would find.
+
 ## Two engines
 
 | Engine            | Events                                         | Use it for                                       |
@@ -129,6 +148,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/covid_contacts](research/covid_contacts/README.md) uses contact tracing from Zhejiang, China. Contacts of patients with symptoms were infected four times as often. Had only contacts with symptoms been tested, it could have looked like eight times, and a difference of two could have appeared from nothing.
 
+### Does incomplete tracing hide superspreading?
+
+[research/superspreading](research/superspreading/README.md) uses published COVID-19 figures for Hong Kong. Missing social contacts can hide superspreading, leave it alone or exaggerate it, depending on why some cases infect more. Missing the cases that infected nobody hides it every time.
+
 The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
@@ -142,6 +165,7 @@ The next two studies use made-up data.
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There are no networks, movement or adaptive behavior yet.
+- Outbreaks have no time, immunity or network of contacts. They say how many people cases infect, not when or whom.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
 

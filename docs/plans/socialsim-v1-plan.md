@@ -24,7 +24,7 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 | ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                          |
 | 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
 
-Contagion is the first such need. It is planned separately in [transmission](transmission-plan.md), and does not need a network.
+Contagion is the first such need. It was planned and built separately in [transmission](transmission-plan.md), and did not need a network.
 
 ### What milestone 5 found (2026-12-30)
 

@@ -216,7 +216,8 @@ class ChainCell:
 
     def draw(self, generator: Generator) -> Array:
         """Return one random set of clusters."""
-        self._mean()
+        if self.outbreak.mean.sum() >= 1:
+            self._mean()  # Limits on infections may still bring the mean below 1.
         links = _links(self.tracing.links, len(self.outbreak.settings))
         infector, first = [np.full(self.outbreak.cases, -1)], [0]
         while len(infector[-1]):

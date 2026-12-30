@@ -1,6 +1,8 @@
 # Transmission: events that cause other events
 
-**Status:** 📋 Not started (2026-12-30). Reviewed twice. The feasibility checks below were run in a scratch script.
+**Status:** ✅ Completed (2026-12-30). All five milestones are built. Results and corrections are at the end.
+
+_Original status: 📋 Not started (2026-12-30). Reviewed twice. The feasibility checks below were run in a scratch script._
 
 ## Goal
 
@@ -121,3 +123,24 @@ Not yet. Infections per case are vectorized. Chains are too, one generation at a
 Changed in the first review: networks and timing were cut, because the question needs neither. The recorded distribution became exact instead of simulated. The runner change became its own milestone.
 
 Changed in the second: chains moved after the study. The two definitions of the 80% share were separated, after a check showed that they give 19.5% and 30%. The comparison with Bayly and others was limited to direction, because fitting the size would mean tuning.
+
+## Results (2026-12-30)
+
+Commits: runner `acaccb4`, outbreaks and chains `29a65d3`. The study and documentation follow in the next commit.
+
+**Corrected:**
+
+- **"`k` rises in all 12 combinations" does not hold in general.** Every combination tried had households less uneven than other settings. With both settings equally uneven, `k` falls. With unevenness that belongs to the person, it does not move.
+- **Random loss keeps `k` only for one negative binomial.** For a sum of two different ones it drifts, from 0.54 to 0.41 at 25% traced.
+- **`k` by setting from Chen and others (2025) was not used.** It is per cluster, not per case. The study works out dispersion by setting from the preprint's averages instead.
+- **The comparison with Bayly and others** agrees in direction when settings differ. When people differ, `k` stays put, so their result depends on more than which links are traced.
+
+**Added:** `Outbreak.person`, for unevenness that belongs to the person, `Outbreak.most`, for settings with few people, and `ClusterReproduction`.
+
+**Changed from the interfaces above:** `ChainCell` is separate from `OutbreakCell`, because its records are cluster sizes. The estimators are one for each question, built on `fit_negative_binomial`.
+
+**Chains came before the study,** because their theory needed no new assumptions. If a case is in the data with a chance that depends on its own traced infections, each recorded cluster is still a chain of the recorded kind. Simulation agrees, with links and cases both missed.
+
+**Checks:** estimates match `statsmodels`. Hong Kong's published mean and dispersion give the published 19%. Chain sizes match Blumberg and Lloyd-Smith's formula and the Borel distribution. All earlier estimates and manifest checksums are bit-identical.
+
+**Not done:** a shared person factor and different settings together have not been fitted to Hong Kong. Its overlap of about 10 cases that infected people in both settings suggests some of each.
