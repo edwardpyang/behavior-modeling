@@ -16,6 +16,12 @@ A pipeline composes stages into `kernel[i, j, a, b]`, the chance that a true `(i
 
 **Errors depend on both groups.** Unequal recording that depends on one side only cancels out of an odds ratio. The errors that do harm depend on the pair, so every stage accepts pair-specific probabilities.
 
+**The two sides have their own groups.** They can be the same, as when people of the same groups are on both sides, or different, as with an outcome and a patient group. "Actor" and "target" are only names for the rows and columns.
+
+**The level of comparison is part of the question.** `OddsRatio(within=...)` merges strata before comparing. "Within the same doctor" and "within the same practice" have different true values, so the level belongs to the estimand. An estimator that merged strata itself would be scored against the wrong truth.
+
+**A lost record and a wrong record are different.** `Reporting` removes an event. `ActorLabelError` can leave it in the data with the wrong outcome, as when a referral is never entered and the visit counts as "not referred". `recording_ratio_to_explain` covers lost records only.
+
 **One kernel for every engine.** An observation model is written once. Engines cannot disagree about it.
 
 **An estimand is required.** "Bias" means nothing without saying bias in what. `OddsRatio` also carries which actor groups are counted and how groups are recoded, because both change the question.

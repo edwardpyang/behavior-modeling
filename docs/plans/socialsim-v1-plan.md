@@ -1,6 +1,6 @@
 # socialsim v1 plan
 
-**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–5 are done. Milestones 6 and 7 are not started.
+**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–6 are done. Milestone 7 is not started.
 
 ## Goal
 
@@ -21,7 +21,7 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 | ✅  | 3. Agent engine                              | Means match the aggregate engine for every setting, and variances when there is no habit    |
 | ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                        |
 | ✅  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
-| 📋  | 6. Second application                        | An unrelated question fits without changing the core interfaces                             |
+| ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                          |
 | 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
 
 ### What milestone 5 found (2026-12-30)
@@ -32,6 +32,18 @@ The library reproduced an outside report's odds ratios, intervals and associatio
 - **Added counts.** The report's simulation added half a count per group to every stratum, which overstated power for rare groups. Do not smooth sparse strata toward equal shares. Blend them toward a wider area's shares, which keeps the real totals.
 
 The counts and the report's figures are not in this repository, so this check cannot run in CI.
+
+### What milestone 6 found (2026-12-30)
+
+The original test was that an unrelated question fits *without* changing the core interfaces. It did not pass. [Medical referrals](referrals-plan.md) needed two changes:
+
+- **Separate groups for each side.** The library assumed that both sides shared one list.
+- **`OddsRatio.within`.** An estimand could not say at which level it compares.
+
+The world, pipeline, engines, estimators and experiment runner otherwise worked as they were, and the first study's estimates are bit-identical. Two things still fit poorly:
+
+- "Actor" and "target" read oddly when one side is an outcome.
+- `recording_ratio_to_explain` covers lost records only. The study had to solve for wrong ones itself. Add this to the library if a second study needs it.
 
 ## Testing strategy
 

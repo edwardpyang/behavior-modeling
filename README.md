@@ -92,9 +92,17 @@ true odds ratios: 1.5 and 1.0
 
 Both use the same observation kernel and give the same expected counts.
 
-## First result: repeat people
+## Studies
 
-[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data, using made-up counts. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 80% for actors and 75% for targets.
+Both use made-up data.
+
+### Do repeat people break the usual test?
+
+[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 80% for actors and 75% for targets.
+
+### Unequal care, or uneven records?
+
+[research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the records look the same in all three. Comparing patients of the same doctor exposes the third. Neither comparison separates the first two, but checking a few dozen charts could.
 
 ## Limits
 
