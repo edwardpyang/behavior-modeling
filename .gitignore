@@ -24,7 +24,7 @@ wheels/
 # Env files
 .env
 
-# Study outputs and data. Studies regenerate these; real counts never belong in this public repository.
+# Study outputs and data. Studies regenerate these; unpublished counts never belong in this public repository.
 /research/**/*.json
 /research/**/*.json.gz
 *.parquet

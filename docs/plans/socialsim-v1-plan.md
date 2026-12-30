@@ -45,6 +45,12 @@ The world, pipeline, engines, estimators and experiment runner otherwise worked 
 - "Actor" and "target" read oddly when one side is an outcome.
 - `recording_ratio_to_explain` covers lost records only. The study had to solve for wrong ones itself. Add this to the library if a second study needs it.
 
+### After milestone 6: a known answer (2026-12-30)
+
+[Death certificates](death-certificates-plan.md) was the first study with published real figures. It reproduced the recorded ratio in every age band to within 0.01, and needed two more changes: error rates and associations that vary by stratum. The 1973 Berkeley admissions data are now a test of `OddsRatio.within`.
+
+The last two studies each needed interface changes. Expect the next one to, and do not call the interface stable yet.
+
 ## Testing strategy
 
 - Estimators: compared with statsmodels, an independent implementation.

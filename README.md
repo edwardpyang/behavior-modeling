@@ -94,7 +94,11 @@ Both use the same observation kernel and give the same expected counts.
 
 ## Studies
 
-Both use made-up data.
+### Can records reverse the truth?
+
+[research/death_certificates](research/death_certificates/README.md) uses published CDC figures. Death certificates mislabel many American Indian or Alaska Native people, so recorded mortality is 16% lower than White mortality when the corrected figure is 16% higher. Given the corrected rates and the measured errors, `socialsim` reproduces the recorded ratio in every age band.
+
+The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
 

@@ -7,7 +7,7 @@ Conventions for this repository: `socialsim`, a Python library that simulates a 
 - Inspect the current branch and worktree before editing. Preserve unrelated user changes.
 - Use code, tests and current documentation as the source of truth. Plans can become stale; verify them.
 - Put disposable scripts and intermediate files in the gitignored `.tmp/` directory.
-- **This repository is public.** Never commit real counts, records, or unpublished results from another project. Studies here use made-up data. Load real data from a path outside the repository.
+- **This repository is public.** Never commit records, unpublished counts, or unpublished results from another project. Load those from a path outside the repository. Studies may use made-up data, labeled as such, or published totals, with the source cited beside them.
 - Write implementation plans to `docs/plans/<slug>-plan.md`. Each has a dated `**Status:**` line under its title, updated in the same change that moves the work. `.rules/plan-review.md` owns the lifecycle.
 
 | Change area                                                | Required reading                                                  |

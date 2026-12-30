@@ -8,9 +8,9 @@ For stratum `s`, actor group `i` and target group `j`:
 expected[s, i, j] = intensity[s] * actors[s, i] * targets[s, j] * affinity[i, j]
 ```
 
-Exposure (`actors`, `targets`) can differ in every stratum. `affinity` is any tie between groups beyond exposure, and the same in every stratum. All ones is the null hypothesis.
+Exposure (`actors`, `targets`) can differ in every stratum. `affinity` is any tie between groups beyond exposure. It is the same in every stratum unless given for each one. All ones is the null hypothesis.
 
-A pipeline composes stages into `kernel[i, j, a, b]`, the chance that a true `(i, j)` event is recorded as `(a, b)`. Expected records are the expected events multiplied by the kernel.
+A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true `(i, j)` event in stratum `k` is recorded as `(a, b)`. One entry covers every stratum when the errors are the same everywhere. Expected records are the expected events multiplied by the kernel.
 
 ## Decisions
 
@@ -21,6 +21,8 @@ A pipeline composes stages into `kernel[i, j, a, b]`, the chance that a true `(i
 **The level of comparison is part of the question.** `OddsRatio(within=...)` merges strata before comparing. "Within the same doctor" and "within the same practice" have different true values, so the level belongs to the estimand. An estimator that merged strata itself would be scored against the wrong truth.
 
 **A lost record and a wrong record are different.** `Reporting` removes an event. `ActorLabelError` can leave it in the data with the wrong outcome, as when a referral is never entered and the visit counts as "not referred". `recording_ratio_to_explain` covers lost records only.
+
+**Errors and associations can vary by stratum.** The death certificate study needed both. One average error rate gave nearly the right total and the wrong answer for most ages.
 
 **One kernel for every engine.** An observation model is written once. Engines cannot disagree about it.
 
