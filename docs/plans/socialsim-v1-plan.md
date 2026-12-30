@@ -1,6 +1,6 @@
 # socialsim v1 plan
 
-**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–4 are built. Milestones 5–7 are not started.
+**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–5 are done. Milestones 6 and 7 are not started.
 
 ## Goal
 
@@ -20,9 +20,18 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 | ✅  | 2. Estimands and estimators                  | Mantel-Haenszel and conditional logit match statsmodels                                     |
 | ✅  | 3. Agent engine                              | Means match the aggregate engine for every setting, and variances when there is no habit    |
 | ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                        |
-| 📋  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
+| ✅  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
 | 📋  | 6. Second application                        | An unrelated question fits without changing the core interfaces                             |
 | 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
+
+### What milestone 5 found (2026-12-30)
+
+The library reproduced an outside report's odds ratios, intervals and association tests from its real counts. It also reproduced every entry of the report's directly simulated power table to within 3 points, once two differences were found:
+
+- **Target totals.** `with_odds_ratio` let the target group's total grow with the odds ratio. `hold_target_totals` now prevents that.
+- **Added counts.** The report's simulation added half a count per group to every stratum, which overstated power for rare groups. Do not smooth sparse strata toward equal shares. Blend them toward a wider area's shares, which keeps the real totals.
+
+The counts and the report's figures are not in this repository, so this check cannot run in CI.
 
 ## Testing strategy
 
@@ -42,4 +51,4 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 
 ## Assumptions
 
-- Vectorized NumPy is fast enough for v1. The first study draws 32,000 datasets of 25,000 events, each analyzed two ways, in about two minutes on two cores.
+- Vectorized NumPy is fast enough for v1. The first study draws 64,000 datasets of 25,000 events, each analyzed two ways, in about four minutes on two cores.

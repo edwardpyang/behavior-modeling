@@ -24,6 +24,8 @@ A pipeline composes stages into `kernel[i, j, a, b]`, the chance that a true `(i
 
 **Habits keep the marginals exact.** `AgentEngine` chooses the other party by inverse CDF. A person's habit reuses that person's own uniform draw. Each event keeps the world's probabilities, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.
 
+**Changing an odds ratio changes the data unless told not to.** `World.with_odds_ratio` adds events of one pair, as a real change in behavior would. That also gives the study more data, which raises power. `hold_target_totals=True` keeps each stratum's expected events per target group and changes only who the actors are. Use it to compare power at a fixed sample size. The totals are held in expectation; each draw still varies around them.
+
 **Named random streams.** The key is seed, repetition, component and cell name. Adding a cell or a worker changes nothing else. `common_random_numbers` drops the cell name on purpose.
 
 ## Assumptions and omissions

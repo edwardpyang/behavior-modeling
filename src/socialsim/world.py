@@ -88,11 +88,26 @@ class World:
         """Return the same exposure with different ties between groups."""
         return self.create(self.groups, self.intensity, self.actors, self.targets, affinity, self.zones)
 
-    def with_odds_ratio(self, actor: str, target: str, value: float) -> Self:
-        """Multiply one pair's affinity, which multiplies its odds ratio against all other pairs."""
+    def with_odds_ratio(self, actor: str, target: str, value: float, *, hold_target_totals: bool = False) -> Self:
+        """Multiply one pair's affinity, which multiplies its odds ratio against all other pairs.
+
+        By default this adds or removes events of that pair, so the target group's total changes too. Set
+        ``hold_target_totals`` to keep each stratum's expected events per target group as they are and change
+        only who the actors are. Use it for power at a fixed sample size; otherwise a larger odds ratio also
+        brings more data.
+        """
         affinity = self.affinity.copy()
         affinity[self.index(actor), self.index(target)] *= value
-        return self.with_affinity(affinity)
+        changed = self.with_affinity(affinity)
+        return changed._with_target_totals(self.expected().sum(1)) if hold_target_totals else changed
+
+    def _with_target_totals(self, totals: Array) -> Self:
+        """Rescale ``targets`` so that expected events are ``totals``, [S, G]. Odds ratios do not change."""
+        current = self.expected().sum(1)
+        if np.any((current == 0) & (totals > 0)):
+            raise ValueError("cannot hold target totals: a stratum has no actors left for one of its target groups")
+        scale = np.divide(totals, current, out=np.ones_like(current), where=current > 0)
+        return replace(self, targets=self.targets * scale)
 
     def scaled(self, factor: float) -> Self:
         """Return the same world with every event ``factor`` times as frequent."""
