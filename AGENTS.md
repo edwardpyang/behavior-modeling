@@ -1,0 +1,54 @@
+# Agent Guide
+
+Conventions for this repository: `socialsim`, a Python library that simulates a known world, passes it through imperfect observation, and scores how well statistics recover the truth. Studies that use it live in `research/`.
+
+## Working rules
+
+- Inspect the current branch and worktree before editing. Preserve unrelated user changes.
+- Use code, tests and current documentation as the source of truth. Plans can become stale; verify them.
+- Put disposable scripts and intermediate files in the gitignored `.tmp/` directory.
+- **This repository is public.** Never commit real counts, records, or unpublished results from another project. Studies here use made-up data. Load real data from a path outside the repository.
+- Write implementation plans to `docs/plans/<slug>-plan.md`. Each has a dated `**Status:**` line under its title, updated in the same change that moves the work. `.rules/plan-review.md` owns the lifecycle.
+
+| Change area                                                | Required reading                                                  |
+| ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| Any Python implementation                                  | `.rules/python-style.md`, `.rules/dry.md`, `.rules/solid.md`      |
+| Worlds, engines, observation stages, estimators or studies | `.rules/statistical-honesty.md`, [docs/design.md](docs/design.md) |
+| A feature plan or multi-milestone implementation           | `.rules/plan-review.md`, `.rules/testing-workflow.md`             |
+
+| Task                                                  | Required skill                  |
+| ----------------------------------------------------- | ------------------------------- |
+| Plan a new feature, refactor, or architectural change | `.skills/plan-feature/SKILL.md` |
+
+`.claude/skills` is a symlink to `.skills/`, and `CLAUDE.md` is a symlink to this file. Edit the originals.
+
+## Tooling and verification
+
+```bash
+uv sync
+make lint   # pyrefly + ruff check + ruff format --check + mdformat --check
+make test   # tests/ and research/
+make check  # both
+```
+
+- Every function signature needs type hints (ruff `ANN`); tests are exempt.
+- Runtime dependencies are NumPy and SciPy only. `statsmodels` and `pandas` are references for tests.
+- The Python examples in `README.md` are executed by `tests/test_readme.py`, which also compares their output.
+
+| Change                       | Required completion check                                       |
+| ---------------------------- | --------------------------------------------------------------- |
+| Python code or configuration | `make check`                                                    |
+| Documentation only           | `git diff --check` and `uv run mdformat --check <edited-files>` |
+
+Never run `mdformat` on `.skills/**/SKILL.md`. It destroys the frontmatter.
+
+## Invariants
+
+Breaking one of these gives wrong answers without an error. [docs/design.md](docs/design.md) has the reasons.
+
+- **One kernel.** Every engine takes its observation probabilities from `Pipeline.kernel()`.
+- **Engines agree on expected counts.** Each must match `World.expected()` for every setting. `tests/test_engines.py` checks this; add new engines there.
+- **Streams are named.** Get randomness from `rng.stream(seed, repetition, component, scope)`. Never seed from a worker, a loop position or the clock.
+- **Results do not depend on worker count**, or on which other cells are in the experiment.
+- **An experiment names its estimand.** Do not add a result that reports bias without saying bias in what.
+- **Failures are counted.** An estimator returns `NOT_ESTIMABLE` on sparse data, and the summary reports how often.

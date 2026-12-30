@@ -1,0 +1,33 @@
+.DS_Store
+
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Virtual environments
+.venv/
+
+# Caches
+.pytest_cache/
+.ruff_cache/
+
+# Repository-local agent scratch files
+.tmp/
+
+# Local agent permissions (per-machine; not project convention)
+.claude/settings.local.json
+
+# Env files
+.env
+
+# Study outputs and data. Studies regenerate these; real counts never belong in this public repository.
+/research/**/*.json
+/research/**/*.json.gz
+*.parquet
+*.csv
+*.ipynb
+*.png

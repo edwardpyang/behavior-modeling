@@ -1,0 +1,109 @@
+# behavior-modeling
+
+`socialsim` simulates a world whose truth you know, records it imperfectly, and measures what your statistics recover.
+
+Use it to ask questions like these about a study of recorded events:
+
+- How far could unequal reporting or mislabeling move my result?
+- Which explanations can my data never tell apart?
+- Do my intervals and p-values still work if the same people appear in many records?
+
+```mermaid
+flowchart LR
+  world[World<br/>true events] --> engine{Engine}
+  engine --> truth[(Truth)]
+  truth --> pipeline[Pipeline<br/>reporting, labels, missingness]
+  pipeline --> records[(Records)]
+  records --> estimator[Estimator]
+  truth --> score[Bias, coverage,<br/>false positives]
+  estimator --> score
+```
+
+## Quickstart
+
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.12.
+
+```bash
+uv sync
+make check
+```
+
+Build a world with a true odds ratio of 1.5, then record some pairs more often than others:
+
+```python
+import numpy as np
+from socialsim import *
+
+world = World.create(
+    groups=["A", "B", "C"],
+    intensity=[60] * 100,  # expected events in each of 100 strata
+    actors=[0.5, 0.3, 0.2],
+    targets=[0.4, 0.4, 0.2],
+).with_odds_ratio("A", "C", 1.5)
+
+reporting = np.full((3, 3), 0.6)
+reporting[0, 2] = 0.4  # events by A against C are recorded less often
+question = OddsRatio(actor="A", target="C")
+
+experiment = Experiment(
+    cells={
+        "all recorded": Cell(world),
+        "unequal reporting": Cell(world, Pipeline((Reporting(reporting),))),
+    },
+    analyses={"MH": Analysis(question, mantel_haenszel)},
+    repetitions=500,
+    seed=1,
+)
+print(experiment.run().table())
+```
+
+```text
+cell               analysis  true OR  recorded OR  bias (log)  coverage  rejected      failed
+all recorded       MH        1.500    1.500        +0.004      93.8%     100.0% ±0.0%  0
+unequal reporting  MH        1.500    1.000        -0.405      0.0%      4.6% ±1.8%    0
+```
+
+The second row looks like no association, although the truth is 1.5. More data would not help, because `recorded OR` is what unlimited records would show.
+
+### What the records can never tell you
+
+`equivalent_null` builds a world with *no* association that produces the same records:
+
+```python
+null, other_pipeline = equivalent_null(world, Pipeline())
+same = np.allclose(Pipeline().expected(world.expected()), other_pipeline.expected(null.expected()))
+print("same expected records:", same)
+print("true odds ratios:", round(question.value(world.expected(), world.groups), 2), "and", round(question.value(null.expected(), null.groups), 2))
+```
+
+```text
+same expected records: True
+true odds ratios: 1.5 and 1.0
+```
+
+`recording_ratio_to_explain` turns a real estimate into the unequal recording that would explain it away.
+
+## Two engines
+
+| Engine            | Events                                         | Use it for                                       |
+| ----------------- | ---------------------------------------------- | ------------------------------------------------ |
+| `AggregateEngine` | Independent                                    | Reporting, labeling, missingness, power. Fast.   |
+| `AgentEngine`     | Caused by, or happening to, people who persist | Repeat people, and habits that link their events |
+
+Both use the same observation kernel and give the same expected counts.
+
+## First result: repeat people
+
+[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data, using made-up counts. Repeat people alone did not raise the false-positive rate. Repeat people **with habits** did, from 5% to as much as 82%.
+
+## Limits
+
+- Events in a stratum depend on group, zone and habit only. There are no networks, movement or adaptive behavior yet.
+- Estimands are odds ratios within strata. Rates per person or per trip are not built in.
+- A simulation shows what could produce a pattern. It cannot show what did.
+
+## More
+
+- [docs/design.md](docs/design.md): the model, its assumptions, and when Rust would be worth it
+- [docs/plans/socialsim-v1-plan.md](docs/plans/socialsim-v1-plan.md): what is built and what is next
+- [AGENTS.md](AGENTS.md): conventions

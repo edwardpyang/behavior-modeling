@@ -1,0 +1,45 @@
+# socialsim v1 plan
+
+**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–4 are built. Milestones 5–7 are not started.
+
+## Goal
+
+Give researchers a tested way to learn how observation errors and dependence between events affect their conclusions.
+
+## Scope
+
+In: categorical groups, stratified events, pair-dependent observation errors, independent and persistent-person engines, odds-ratio estimands, identifiability tools, reproducible experiments.
+
+Out of v1: language-model agents, GPUs, distributed execution, pedestrian physics, built-in Bayesian inference, and domain-specific assumptions in the library.
+
+## Milestones
+
+|     | Milestone                                    | Done when                                                                                   |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| ✅  | 1. World, pipeline, aggregate engine         | Expected and simulated records agree                                                        |
+| ✅  | 2. Estimands and estimators                  | Mantel-Haenszel and conditional logit match statsmodels                                     |
+| ✅  | 3. Agent engine                              | Means match the aggregate engine for every setting, and variances when there is no habit    |
+| ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                        |
+| 📋  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
+| 📋  | 6. Second application                        | An unrelated question fits without changing the core interfaces                             |
+| 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
+
+## Testing strategy
+
+- Estimators: compared with statsmodels, an independent implementation.
+- Engines: compared with closed-form expected counts, and with Poisson variance.
+- Observation: closed-form cases, such as recording that multiplies an odds ratio by a known factor.
+- Experiments: identical arrays for one, two and three workers.
+
+## Risks and Gaps
+
+| Risk                                                            | Resolution                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------ |
+| Made-up strata hide problems in real data                       | Milestone 5                                                  |
+| The interfaces fit only one kind of study                       | Milestone 6 comes before new engine features                 |
+| Readers take a simulated mechanism as evidence that it happened | `.rules/statistical-honesty.md`; limits stated in each study |
+| Real counts reach a public repository                           | `.gitignore`, and the rule in `AGENTS.md`                    |
+
+## Assumptions
+
+- Vectorized NumPy is fast enough for v1. The first study draws 32,000 datasets of 25,000 events, each analyzed two ways, in about two minutes on two cores.

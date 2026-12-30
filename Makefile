@@ -1,0 +1,36 @@
+.PHONY: check lint format format-md typecheck test study-repeat-people clean
+
+# Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
+# rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
+# symlink to `.skills/`, so never add `.claude/` here either.
+MD_PATHS := AGENTS.md README.md docs/ research/
+
+check: lint test
+
+# Mirrors the CI steps, including the formatter check, so a green `make lint` is green in CI.
+lint: typecheck
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mdformat --check $(MD_PATHS)
+
+format: format-md
+	uv run ruff format .
+	uv run ruff check --fix .
+
+format-md:
+	uv run mdformat $(MD_PATHS)
+
+typecheck:
+	uv run pyrefly check
+
+test:
+	uv run pytest
+
+# About two minutes on two cores.
+WORKERS ?= 2
+study-repeat-people:
+	uv run python research/repeat_people/repeat_people.py --workers $(WORKERS)
+
+clean:
+	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
+	rm -rf .pytest_cache .ruff_cache

@@ -1,0 +1,50 @@
+# Design
+
+## Model
+
+For stratum `s`, actor group `i` and target group `j`:
+
+```text
+expected[s, i, j] = intensity[s] * actors[s, i] * targets[s, j] * affinity[i, j]
+```
+
+Exposure (`actors`, `targets`) can differ in every stratum. `affinity` is any tie between groups beyond exposure, and the same in every stratum. All ones is the null hypothesis.
+
+A pipeline composes stages into `kernel[i, j, a, b]`, the chance that a true `(i, j)` event is recorded as `(a, b)`. Expected records are the expected events multiplied by the kernel.
+
+## Decisions
+
+**Errors depend on both groups.** Unequal recording that depends on one side only cancels out of an odds ratio. The errors that do harm depend on the pair, so every stage accepts pair-specific probabilities.
+
+**One kernel for every engine.** An observation model is written once. Engines cannot disagree about it.
+
+**An estimand is required.** "Bias" means nothing without saying bias in what. `OddsRatio` also carries which actor groups are counted and how groups are recoded, because both change the question.
+
+**Non-identification is a result.** `equivalent_null` constructs a rival explanation. `recording_ratio_to_explain` and `bounds_given_recording` say how strong it would have to be. No milestone requires recovering something the records do not determine.
+
+**Habits keep the marginals exact.** `AgentEngine` chooses the other party by inverse CDF. A person's habit reuses that person's own uniform draw. Each event keeps the world's probabilities, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.
+
+**Named random streams.** The key is seed, repetition, component and cell name. Adding a cell or a worker changes nothing else. `common_random_numbers` drops the cell name on purpose.
+
+## Assumptions and omissions
+
+- Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
+- `AgentEngine` has persistent people on one side at a time.
+- People stay in one zone and keep one habit.
+- When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
+- Interval coverage is for the *true* odds ratio. It falls when recording is biased, even if the standard error is right.
+
+## Reproducibility
+
+`Experiment.manifest()` holds the configuration, a checksum, and package and platform versions. Large arrays appear as checksums, so keep the inputs too.
+
+NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
+
+## When Rust would be worth it
+
+The engine is NumPy. Move `AgentEngine` behind the same `Engine` protocol to Rust when both hold:
+
+1. A study needs behavior that cannot be vectorized, such as people reacting to earlier events or to neighbors.
+1. Profiling shows that the engine, and not the estimators, limits that study.
+
+Existing tests would then compare the Rust engine with the current ones.
