@@ -24,6 +24,8 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 | ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                          |
 | 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
 
+Contagion is the first such need. It is planned separately in [transmission](transmission-plan.md), and does not need a network.
+
 ### What milestone 5 found (2026-12-30)
 
 The library reproduced an outside report's odds ratios, intervals and association tests from its real counts. It also reproduced every entry of the report's directly simulated power table to within 3 points, once two differences were found:
