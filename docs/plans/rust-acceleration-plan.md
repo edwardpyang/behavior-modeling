@@ -39,17 +39,25 @@ Proposed opt-in frozen dataclass after qualification. Expose only the backend na
 
 ```python
 class NativeNetwork(SparseNetwork):
-    def __init__(self, groups: tuple[str, ...], group: Array, present: Array,
-                 probability: Array, persistence: float = 0.0, *,
-                 activity: Array | None = None,
-                 backend: Literal["rust", "cuda"]) -> None: ...
+    def __init__(
+        self,
+        groups: tuple[str, ...],
+        group: Array,
+        present: Array,
+        probability: Array,
+        persistence: float = 0.0,
+        *,
+        activity: Array | None = None,
+        backend: Literal["rust", "cuda"],
+    ) -> None: ...
     def draw(self, generator: Generator, block: int = BLOCK_PAIRS) -> DailyEdges: ...
     def expected(self, visibility: Array | None = None) -> Array: ...
 
+
 class _Sampler(Protocol):
-    def draw(self, group: Array, present: Array, probability: Array,
-             persistence: float, activity: Array | None, key: int,
-             block: int) -> tuple[Array, Array, Array]: ...
+    def draw(
+        self, group: Array, present: Array, probability: Array, persistence: float, activity: Array | None, key: int, block: int
+    ) -> tuple[Array, Array, Array]: ...
 ```
 
 Reuse the sparse draw adapter and inherited `expected`. For G groups, N people and D days, pass C-contiguous read-only int64 group IDs [N], boolean attendance [D,N], float64 probabilities [G,G] and optional fixed positive float64 activity [N]. Optional visibility [D,N] stays in Python. Exact expected counts have shape [D,G,G].
