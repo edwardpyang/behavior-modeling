@@ -44,12 +44,12 @@ ignore = ["ANN401"]  # Any is acceptable where genuinely needed
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "research"]
-pythonpath = ["tests", "research/repeat_people", "research/referrals", "research/death_certificates", "research/crash_records", "research/covid_contacts", "research/superspreading", "research/presymptomatic", "research/contact_networks"]
+pythonpath = ["tests", "research/repeat_people", "research/referrals", "research/death_certificates", "research/crash_records", "research/covid_contacts", "research/superspreading", "research/presymptomatic", "research/contact_networks", "research/spread"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.pyrefly]
 project-includes = ["src/socialsim", "tests", "research"]
-search-path = ["src", "tests", "research/repeat_people", "research/referrals", "research/death_certificates", "research/crash_records", "research/covid_contacts", "research/superspreading", "research/presymptomatic", "research/contact_networks"]
+search-path = ["src", "tests", "research/repeat_people", "research/referrals", "research/death_certificates", "research/crash_records", "research/covid_contacts", "research/superspreading", "research/presymptomatic", "research/contact_networks", "research/spread"]
 python-version = "3.12.0"
 preset = "default"
 ignore-missing-imports = ["*"]

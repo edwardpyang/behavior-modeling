@@ -189,6 +189,39 @@ contacts that repeat: 68% of pairs meet again the next day
 
 Repeated contacts leave the estimate right and its interval too narrow. Unequal recording moves the estimate itself.
 
+### Epidemics
+
+How long does an infection take to spread? An `Epidemic` moves a `Course` of infection through a `Network`. Ask for the time of each outbreak and not of an average one, and count those that die out:
+
+```python
+present = np.ones((250, 1000), bool)  # 1,000 people on 250 days
+town = Network(("all",), np.zeros(1000, int), present, np.array([[0.01]]))  # about 10 contacts a day
+course = Course(incubation_mean=5.8, incubation_shape=3.65, peak=-1.7, sd=2.2, risk=0.035)
+epidemic = Epidemic(town, course, first_cases=3)
+print(f"infections per case {epidemic.early().sum():.2f}")
+
+days = [days_to_reach(epidemic.draw(np.random.default_rng(number)), 0.1) for number in range(200)]
+low, middle, high = np.nanpercentile(days, [2.5, 50, 97.5])
+print(f"10% infected after {middle:.0f} days ({low:.0f} to {high:.0f}); never in {np.isnan(days).mean():.0%} of outbreaks")
+
+late = (0.05, 0.15, 0.25, 0.2, 0.15, 0.1, 0.06, 0.04)  # chance of 0, 1, 2, ... days from symptoms to report
+latest = Analysis(DailyGrowth(), GrowthFit(days=14, latest=True))
+for dated in ("report", "symptoms"):
+    cell = EpidemicCell(epidemic, Reports(share=0.3, delay=late, dated=dated, until=40))
+    print(
+        f"growth by day of {dated}: true {DailyGrowth().value(cell.truth(), cell.groups):.2f}, recorded {latest.recorded(cell.recorded(), cell.groups):.2f}"
+    )
+```
+
+```text
+infections per case 1.61
+10% infected after 28 days (19 to 59); never in 8% of outbreaks
+growth by day of report: true 1.11, recorded 1.11
+growth by day of symptoms: true 1.11, recorded 0.99
+```
+
+Growth and infections per case are exact, so estimates can be scored against them. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
+
 ## Two engines
 
 | Engine            | Events                                         | Use it for                                       |
@@ -216,6 +249,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/superspreading](research/superspreading/README.md) uses published COVID-19 figures for Hong Kong. Missing social contacts can hide superspreading, leave it alone or exaggerate it, depending on why some cases infect more. Missing the cases that infected nobody hides it every time.
 
+### How long does an infection take to spread?
+
+[research/spread](research/spread/README.md) uses a made-up town with infection timing from the study below. When one person starts it, four in ten outbreaks die out, and 95% of the rest take 28 to 77 days to reach 10% of 2,000 people. If people meet the same four others every day, it nearly stops at equal risk per contact, and goes further and faster at equal early growth.
+
 ### Did most infections happen before symptoms?
 
 [research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. A fitted curve gives 78%, and grouping pairs that may not be independent widens its interval to 65% to 95%. There are signs that the share rose during the outbreak, but they depend on how the pairs are divided.
@@ -237,8 +274,9 @@ The next three studies use made-up data.
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There is no movement or adaptive behavior yet.
-- A `Network` has contacts once a day at most, without order or duration, and nothing spreads through it. Its cost grows with the square of the number of people.
-- Outbreaks have no immunity, and do not use networks. They say how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
+- A `Network` has contacts once a day at most, without order or duration. Its cost grows with the square of the number of people.
+- An `Epidemic` has no overlapping circles of contacts, no infections without symptoms, and no changes over time. It needs everyone present every day.
+- An `Outbreak` has no immunity, and does not use networks. It says how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
 
