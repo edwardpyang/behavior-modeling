@@ -18,7 +18,7 @@ from crash_records import (
     weighted_by_user,
 )
 
-from socialsim import complete_cases, mantel_haenszel, ratio_by_stage, recording_ratio_to_explain
+from socialsim import OddsRatio, complete_cases, mantel_haenszel, ratio_by_stage, recording_ratio_to_explain
 
 
 def test_figures_match_the_published_percentages():
@@ -52,6 +52,14 @@ def test_recording_that_depends_on_one_side_would_do_no_harm():
     for name in ("by road user only", "by crash only"):
         first, last = ratio_by_stage(admissions(), recording()[name], VERSUS_MOTORCYCLISTS)
         assert last[1] == pytest.approx(first[1])
+
+
+def test_pooling_road_users_lets_recording_by_road_user_move_the_ratio():
+    pooled = OddsRatio("no collision", "cyclist")
+    first, last = ratio_by_stage(admissions(), recording()["by road user only"], pooled)
+    assert (first[1], last[1]) == pytest.approx((6.60, 6.88), abs=0.005)
+    first, last = ratio_by_stage(admissions(), recording()["by crash only"], pooled)
+    assert last[1] == pytest.approx(first[1])
 
 
 def test_a_share_is_changed_by_errors_that_cancel_from_the_odds_ratio():

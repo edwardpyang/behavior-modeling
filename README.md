@@ -86,7 +86,7 @@ share      true 0.60, recorded 0.43
 rate ratio true 0.62, recorded 0.58
 ```
 
-Here half of A's events go missing, whoever the target is. That cancels from the odds ratio. It does not cancel from the share. Add `standard=weights` for a standardized figure, such as an age-adjusted rate.
+Here half of A's events go missing, whoever the target is. That cancels from the odds ratio, because B and C, which the question pools, lose the same share. If they did not, it might not cancel: see [the design notes](docs/design.md#decisions). It does not cancel from the share. Add `standard=weights` for a standardized figure, such as an age-adjusted rate.
 
 ### What the records can never tell you
 
@@ -156,11 +156,11 @@ The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
 
-[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 80% for actors and 75% for targets.
+[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 79% for actors and 74% for targets.
 
 ### Unequal care, or uneven records?
 
-[research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the records look the same in all three. Comparing patients of the same doctor exposes the third. Neither comparison separates the first two, but checking a few dozen charts could.
+[research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the recorded odds ratio is the same in all three. Comparing patients of the same doctor exposes the third. The first two look nearly the same, and exactly the same if the share of referrals entered varies between doctors in a certain way. Then no amount of data separates them, but checking a few dozen charts could.
 
 ## Limits
 

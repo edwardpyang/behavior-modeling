@@ -63,7 +63,9 @@ class AgentEngine:
     often its people repeat. People can have no events, so the average among those who appear is higher.
     ``concentration``: gamma shape for how unevenly events fall on people. Small values mean a few people
     account for most events; infinity means everyone is alike.
-    ``habit``: chance that an event's other party follows the person's fixed habit, not a fresh draw.
+    ``habit``: chance that an event's other party follows the person's fixed habit, not a fresh draw. A habit is
+    a fixed liking for each group on the other side. It meets the exposure of each stratum, so the same person
+    can favor different groups in different strata.
     ``persistent``: which side has persistent people.
 
     Habits differ between people and not between groups, so they never create a true group-level
@@ -136,15 +138,20 @@ class AgentEngine:
         return person
 
     def _other_party(self, rates: Array, stratum: Array, own: Array, person: Array, rng: Generator) -> Array:
-        """Choose the other party's group by inverse CDF.
+        """Choose the other party's group for each event.
 
-        A habit reuses the person's own uniform draw. Each event's marginal distribution is therefore
-        exactly the world's, whatever the habit is.
+        A fresh draw follows the event's own rates. A habit is a fixed liking for each group, one Gumbel draw per
+        person and group, and picks the group with the largest log rate plus liking. That choice also follows the
+        event's own rates exactly, and no step depends on the order of the groups.
         """
-        habits = rng.random(int(person.max(initial=0)) + 1)
-        follows = rng.random(person.size) < self.habit
-        uniform = np.where(follows, habits[person], rng.random(person.size))
         cumulative = np.cumsum(rates, 2)
         total = cumulative[..., -1:]
         cumulative = cumulative / np.where(total > 0, total, 1)
-        return np.minimum((uniform[:, None] >= cumulative[stratum, own]).sum(1), rates.shape[2] - 1)
+        other: Array = np.minimum((rng.random(person.size)[:, None] >= cumulative[stratum, own]).sum(1), rates.shape[2] - 1)
+
+        follows = np.flatnonzero(rng.random(person.size) < self.habit)
+        people, index = np.unique(person[follows], return_inverse=True)
+        liking = rng.gumbel(size=(people.size, rates.shape[2]))
+        log_rates = np.log(rates, out=np.full_like(rates, -np.inf), where=rates > 0)
+        other[follows] = (log_rates[stratum[follows], own[follows]] + liking[index]).argmax(1)
+        return other
