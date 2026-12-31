@@ -211,7 +211,8 @@ gap, and refuses to write its run manifest anywhere inside this repository. The
 **What the audit established about access, which settles the fallback.**
 
 - The Pasteur archive served nothing. Its host was first refused by the environment's network policy, and once
-  allowed it answered `503 Service Unavailable` from its load balancer for every request, its own front page included.
+  allowed it answered `503 Service Unavailable` from its load balancer for every request on 2026-12-31: the project
+  page, the REST API, `git ls-remote` over HTTPS and its own front page, with an ordinary browser user agent as well.
   So its contact resolution, schedules, admission dates and reuse terms are all still unverified, and nothing was
   assumed about them. **Retry it first**: the obstacle is now the archive itself, not the network policy.
 - The authors' public copy states in its own README that the admission, discharge and staff-schedule files are not
