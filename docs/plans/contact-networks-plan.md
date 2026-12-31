@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestone 1 is built.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 and 2 are built.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -106,7 +106,7 @@ Generate uneven activity in the study with a named stream, using Gamma weights o
 
 **Exit check.** Hand-enumerate all eligible pairs for a four-person, three-day fixture. Check h = 0 and h = 1, intermediate h against the recurrence formula, and invariance in distribution to permutations of people and group codes. Reject IDs equal to N, days equal to D, mismatched dimensions and absent endpoints. Include valid boundary indices, an empty edge list and an isolated last person. Verify identical draws for omitted and unit activity. With two people per group, weights (0.5, 2) in each group and b = 0.5 everywhere, the daily projected expectation is `[[0.5, 1], [1, 0.5]]`. Check that block sizes of one pair, a few pairs and all pairs give identical draws. Repeat the enumeration with an absence and unequal visibility in milestone 2. Run `make check`.
 
-### 2. Separate contact from observation
+### 2. Separate contact from observation ✅
 
 Implement the visibility and observation adapter. Keep synthetic truth accessible for evaluation but inaccessible to the estimator. Store unknown availability separately from known absence in the study reader.
 
@@ -247,6 +247,9 @@ In the second world, the earlier draft’s score was the error in the return fra
 - **`Network` has two public methods, `expected` and `draw`.** The interface list left them out, but milestone 1 has to state and draw contacts before `NetworkCell` exists.
 - **One formula for expected contacts.** The library adds up every pair, with or without activity weights. The shorter formula for equal activity, pairs times probability, is the test instead of a second code path.
 - **Absent people use random numbers too.** Each pair takes one number each day whether or not both are there. Changing one person's schedule then leaves every other pair's contacts as they were.
+- **`summarize_edges` came in milestone 2**, because two of the three fixtures there need recurrence.
+- **Unknown availability waits for milestone 5.** Milestone 2 asks the study reader to keep it apart from known absence, but that reader is built in milestone 5. Until then `summarize_edges` refuses schedules and visibility that are not True or False.
+- **The summary has six entries:** `degree`, `contacts`, `same_group_share`, `prior`, `returned` and `repeat_share`. The eligible prior contacts are `prior`. NaN means that the records cannot say.
 
 ## Testing strategy
 
