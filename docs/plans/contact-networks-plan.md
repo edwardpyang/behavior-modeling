@@ -244,12 +244,61 @@ Build the study reader and a small invented fixture. Accept external paths only.
 cover the by-hand Brier score and return fraction, later records leaving earlier forecasts unchanged, partner swaps
 that keep every person's counts by group, group pairs that never or always met, ties and worker-count invariance.
 
-**Not run on real records, by this plan's own rule.** Milestone 5 established that no dated roster is available. Using
-the contact records to say which pairs were eligible would put the outcome into the denominator of its own score, so
-the held-out comparison waits for a verified schedule. What remains when one arrives: convert it to the roster form
-`ibird.py` reads, verify identifiers across releases rather than assuming they line up, carry the eligibility and
-day-validity rules below into the scoring path, which is still written for the invented worlds where everyone is
-present every day, and then run the fit and the one-day forecasts on the dates fixed here.
+**Not run on the i-Bird records, by this plan's own rule.** Milestone 5 established that no dated roster is available
+for them. Using those contact records to say which pairs were eligible would put the outcome into the denominator of
+its own score. The i-Bird rules below stand unchanged for the day the archive returns.
+
+#### 6a. The same comparison on the Copenhagen Networks Study
+
+**Amended on 2026-12-31, before any fitting, and frozen here.** A search of the French, German, Spanish, Chinese,
+Japanese and Korean literature found no public study that publishes contacts together with an independent roster: a
+roster names identifiable staff and patients, so studies withhold it. Two came close and neither can be read — one
+French multi-ward study of 2020 releases its data "from the corresponding author on reasonable request", and
+TILES-2018 (212 hospital workers, ten weeks, shifts) is behind an access agreement on a host this environment does not
+allow, with proximity measured against room hubs rather than between people. A one-week intensive-care study with
+ultra-wideband badges, role labels and stationary anchors ([figshare
+28826414](https://doi.org/10.6084/m9.figshare.28826414)) has the better instrument and the better setting, and holds
+16 shifts, too few for any 21-and-7 split; it is a candidate for a separate short-horizon study, not for this one.
+
+So this milestone runs on the [Copenhagen Networks Study interaction
+data](https://doi.org/10.6084/m9.figshare.7267433) (Sapiezynski et al, *Scientific Data*, 2019). What it brings is the
+thing i-Bird lacks: its `bt_symmetric.README` states that an empty Bluetooth scan is written as `user_b = -1`, so the
+file records that a device was scanning and saw nobody. Coverage is therefore evidence about a person, not a
+by-product of whom they met, and a person covered with no contact stays in the denominator instead of vanishing.
+
+**What this is not.** University students on a campus, not patients and staff in a hospital. The 2024 i-Bird
+comparison points no longer apply, nothing about this population transfers to a ward, and the estimand changes: the
+only attribute released with the contacts is gender, so the same-group share here is the **same-gender share**. The
+figshare record states no license, as i-Bird's does, so no row and no descriptive count of it enters this repository;
+the audit counts go to a private run manifest, and the forecast scores, which are this study's own result rather than
+the data, may be reported beside the citation, as `research/presymptomatic` already does for a published file.
+
+**Frozen rules, fixed before the first fit.**
+
+- **Unit of time** is the day, `timestamp // 86400`, over the 28 days the release covers.
+- **Split**: days 0 to 20 fit, days 21 to 27 test. This is the plan's 21-and-7 on the dataset's own calendar; the
+  July and August dates above belong to i-Bird and do not apply here.
+- **A contact** is a pair-day in which the pair appears in at least one five-minute scan. The release documents no
+  mapping from signal strength to distance, so inventing a distance cut is not allowed: the primary rule takes any
+  recorded scan, and a stricter signal cut is reported beside it as a sensitivity, never as the headline.
+- **Coverage, the eligibility rule.** A person is covered on a day if their device produced at least one scan row that
+  day, of any kind. A pair is eligible on a day when both are covered, and a test day is scored for the pairs eligible
+  on it and on the day before. Because a real-pair row also proves coverage, the same comparison is repeated with
+  coverage taken from empty and non-participant scans alone, which cannot depend on which participant was met.
+- **Population**: participants with a gender and at least one scan. Those without a gender are excluded and counted as
+  an exclusion reason, because every group model needs both endpoints' groups and all models must score one common
+  set of pairs.
+- **Models, score and the rule for ties** are the ones already fixed above and already checked in the five invented
+  worlds. Nothing in them is refitted for this dataset, and no threshold is chosen after seeing a score.
+- **One study.** There is one dataset here, so the daily differences are reported and a small one is not a win.
+
+**What was weighed and rejected while freezing these rules.** Coverage from empty scans alone as the primary rule: it
+would drop the busiest people, whose devices always saw somebody, so it is the sensitivity instead. Keeping the
+participants without a gender in the pair models only: it would score different models on different pairs, which the
+rules above forbid. Treating shifts as days to rescue the intensive-care dataset: 16 units cannot carry a 21-and-7
+split, and consecutive shifts are not the independent units the tie rule assumes. A phone that is switched off
+records nothing, so coverage is not fully independent of behavior; that is weaker than reading eligibility off the
+contacts, and it is the reason the sensitivity is run and reported.
 
 **Eligibility and split.** Use July 27–August 16, 2009 for fitting and August 17–23, 2009 for testing, matching the 28-day window studied in 2024. Treat the split as retrospective. Freeze roster rules, scoring and model choices before fitting. Require an independent schedule including isolates. If it is unavailable, keep observed-network descriptions in the private audit and run the forecast tests on invented data.
 
