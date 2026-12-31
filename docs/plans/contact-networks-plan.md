@@ -184,6 +184,15 @@ Run both existing engines on the matched group tables from milestone 3. Use the 
 
 Vary group count G independently of population size. The current `Pipeline.kernel()` uses float64 arrays of shape [K,G,G,G+1,G+1], where K is 1 or D. Estimate `8 × K × G² × (G+1)²` bytes before allocation. At G = 100 this is about 778 MiB for K = 1 and 21.3 GiB for K = 28, before temporary arrays and workers. Document the small-group scope. Skip benchmark cases exceeding the declared budget and report the estimate. Test the budget check without allocating these large arrays.
 
+**Budget, set on 2026-12-31 before any timing of these workloads.** All on two cores with two workers, and at most 1 GiB of memory for each process.
+
+| Workload       | People | Groups | Days | Repetitions | Time allowed |
+| -------------- | -----: | -----: | ---: | ----------: | -----------: |
+| Representative |    400 |      8 |   28 |       1,000 |   10 minutes |
+| Large          |  2,000 |      8 |   28 |         100 |   10 minutes |
+
+The first is about the size of a hospital study. It decides about Rust. Only smaller networks, with 80 people on 14 days, had been run by then.
+
 **Exit check.** Existing examples and saved configurations retain their behavior. Run `make check` plus standalone network tests with one and multiple workers. Publish a short benchmark decision with hardware and settings.
 
 ### 5. Establish the data audit and fallback
