@@ -125,6 +125,34 @@ home first mean 0.38, dispersion 1.47
 
 A small dispersion means that a few cases cause most infections. Here incomplete tracing hides that. `ChainCell` follows whole chains and the clusters that tracing would find.
 
+### Dates
+
+When did infection happen, compared with symptoms? Records rarely say. They give a window of days, and the days on which two people fell ill. `Pairs` states the truth, `Dates` makes such records, with errors, and the usual methods can be compared:
+
+```python
+pairs = Pairs(mean=-1.2, sd=2.2, incubation_mean=5.8, incubation_shape=3.7, pairs=100)
+uncertain = [0.4, 0.2, 0.1, 0.1, 0.1, 0.1]  # chance of a window of 1, 2, 3, ... days
+question = ShareBefore()
+print(f"true share before symptoms {pairs.share_before:.2f}")
+for name, dates in {
+    "windows only": Dates(uncertain),
+    "traced from 2 days before": Dates(uncertain, traced_from=-2),
+    "outbreak growing 20% a day": Dates(uncertain, followed=0.2),
+}.items():
+    cell = PairCell(pairs, dates)
+    found = [Analysis(question, method).recorded(cell.recorded(), cell.groups) for method in (joint_fit, window_start, window_end)]
+    print(f"{name:27s} joint fit {found[0]:.2f}, start of window {found[1]:.2f}, end {found[2]:.2f}")
+```
+
+```text
+true share before symptoms 0.71
+windows only                joint fit 0.71, start of window 0.72, end 0.50
+traced from 2 days before   joint fit 0.53, start of window 0.61, end 0.33
+outbreak growing 20% a day  joint fit 0.83, start of window 0.83, end 0.64
+```
+
+These are answers from unlimited records, so more data would not bring the methods together. With real pairs, use `PairRecords.create` and `fit_times`, and `share_bounds` for what the days say without a model.
+
 ## Two engines
 
 | Engine            | Events                                         | Use it for                                       |
@@ -152,6 +180,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/superspreading](research/superspreading/README.md) uses published COVID-19 figures for Hong Kong. Missing social contacts can hide superspreading, leave it alone or exaggerate it, depending on why some cases infect more. Missing the cases that infected nobody hides it every time.
 
+### Did most infections happen before symptoms?
+
+[research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. The share was 57% for infectors who fell ill early in the outbreak and 93% for later ones, so one figure hides a change.
+
 The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
@@ -165,7 +197,7 @@ The next two studies use made-up data.
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There are no networks, movement or adaptive behavior yet.
-- Outbreaks have no time, immunity or network of contacts. They say how many people cases infect, not when or whom.
+- Outbreaks have no immunity or network of contacts. They say how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
 

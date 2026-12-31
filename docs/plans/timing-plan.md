@@ -1,6 +1,6 @@
 # Timing: what imperfect dates say about when infection happened
 
-**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1 and 2 are built. The study and documentation remain.
+**Status:** ✅ Completed (2026-12-30). All four milestones are built.
 
 _Original status: 📋 Not started (2026-12-30). Reviewed twice. The feasibility checks below were run in scratch scripts._
 
@@ -65,8 +65,8 @@ Every step is a linear change to the table of first day, last day and symptom da
 | ---- | ------------------------------- | -------------------------------------------------------------- |
 | 1 ✅ | `recorded` by analysis          | Every existing estimate and manifest checksum is bit-identical |
 | 2 ✅ | Pairs, dates and the estimators | The checks below pass                                          |
-| 3    | The study                       | It says what Guangdong's dates do and do not establish         |
-| 4    | Documentation                   |                                                                |
+| 3 ✅ | The study                       | It says what Guangdong's dates do and do not establish         |
+| 4 ✅ | Documentation                   |                                                                |
 
 ### What changed while building
 
@@ -75,6 +75,12 @@ Every step is a linear change to the table of first day, last day and symptom da
 - **Growth ignores the wait for pairs in which the infected person fell ill first.** Such a pair is seen once the infector is ill too. The closed form in the testing table holds when that never happens, and a simulated calendar checks the rest.
 - **`Pairs(together=...)` was added**, so that pairs from one event can be simulated. That gives the test of dependent pairs that the risk table asks for.
 - **`fit_times` takes the curve**, so that the study can compare several.
+
+### What the study found that this plan did not expect
+
+- **The spike on the day of symptoms is probably one event.** This plan asked whether it was real or heaped. Of the 15 pairs known to be infected on that day, 12 share the infector's day of symptoms and the same one-day window.
+- **The share changed during the outbreak**, from 57% to 93% (p = 0.008). That accounts for the prediction that failed on real dates. This plan had left changes over time out of scope, and `Pairs` still does.
+- **Clustering can be approximated after all**, by grouping pairs with equal dates. The interval widens from 69–85% to 65–95% at most.
 
 ## Testing strategy
 
