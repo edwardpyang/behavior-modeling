@@ -1,6 +1,6 @@
 # Fixes from an outside review
 
-**Status:** ⏳ Partially implemented (2026-12-30). Items 1 to 3 are done. Items 4 and 5 are not started.
+**Status:** ⏳ Partially implemented (2026-12-30). Items 1 to 4 are done. Item 5 is not started.
 
 _Original status: 📋 Not started (2026-12-30)._
 
@@ -21,7 +21,7 @@ Out: models of perception, persistent people on both sides, encounters, networks
 | ✅  | 1. The order of groups changes results when people have habits                | Marginals match for every habit, and agreement between events matches a closed form in every order |
 | ✅  | 2. "Loss on one side cancels from an odds ratio" is stated too broadly        | The condition is stated wherever the claim is made, and the counterexample is a test               |
 | ✅  | 3. The referrals study says that more data could never separate two causes    | It shows a pair that differs slightly and a pair that is exactly the same                          |
-| 📋  | 4. An undefined truth is scored as 0% coverage                                | Bias and coverage are undefined too, and missing errors and p-values are counted apart             |
+| ✅  | 4. An undefined truth is scored as 0% coverage                                | Bias and coverage are undefined too, and missing errors and p-values are counted apart             |
 | 📋  | 5. The COVID-19 study calls exposures contacts, and trusts a p-value too much | The wording matches the source, and the text says how little clustering would undo the result      |
 
 Each ends with `make check`.
@@ -79,3 +79,19 @@ Of the 32 rates in `repeat_people`, none moved by more than 1.8 standard errors.
 **An exact pair.** Equal care, with an entry rate for group Y of `ratio / (1 - p + p * ratio)` for a doctor who refers a share `p`, has the same expected records as unequal care with that odds ratio. Entry rates run from 74% to 94%, and the tables agree to 1e-14. It works for any ratio up to 1. Above 1 it would need entry rates above 1.
 
 **Changed.** `referrals.py` builds the exact pair, computes the visits and simulates the comparison. The README says which conclusion needs which assumption. The experiment itself did not change, and its ten sets of estimates are bit-identical. No earlier figure moved.
+
+### 4. Undefined truths
+
+**Found.** When the named pair never has an event, the true odds ratio is undefined. If wrong labels record some, the summary showed a bias of `nan`, coverage of 0.0% and 0 failures. An infinite true dispersion and a true share of 0 gave an infinite bias and 0% coverage.
+
+**Changed.** Bias and coverage are undefined when the truth is not finite on the measure's scale. The table shows `undefined` for such a truth and a dash for the rest. `Summary` has two more fields at the end:
+
+| Case                               | Where it shows                                                    |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Truth undefined, infinite or 0     | `truth` itself. `bias` and `coverage` are NaN                     |
+| No estimate                        | `failed`, as before                                               |
+| Estimate without a standard error  | `no_error`. It was counted as failed. It now counts toward bias   |
+| Some estimates without a p-value   | `no_p`. One missing p-value used to hide the whole rejection rate |
+| A measure that never has a p-value | `rejection` is NaN and `no_p` is 0                                |
+
+The table adds the two counts after the failures only when there are any, as in `3 (+2 no error)`. The library's own estimators give a point and an error together or neither, so no study's figures moved.

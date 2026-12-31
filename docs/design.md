@@ -40,6 +40,8 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 **Each estimand has a scale.** Bias, standard errors and intervals are on the log scale, or the logit scale for a single share, which cannot pass 0 or 1. A single share or rate has no natural null, so it has no p-value.
 
+**An undefined truth has no bias or coverage.** An odds ratio has no finite value on the log scale when a pair never has events, and neither has an infinite dispersion or a share of 0. The summary then leaves bias and coverage undefined, and does not report 0% coverage. It counts repetitions without an estimate, estimates without a standard error and estimates without a p-value apart, and each figure uses all repetitions that have what it needs.
+
 **Non-identification is a result.** `equivalent_null` constructs a rival explanation. `recording_ratio_to_explain` and `bounds_given_recording` say how strong it would have to be. No milestone requires recovering something the records do not determine.
 
 **Habits keep the marginals exact, and the order of groups does not matter.** In `AgentEngine`, a habit is a fixed liking for each group on the other side: one Gumbel draw per person and group. An event that follows the habit goes to the group with the largest log rate plus liking. Each event then keeps the world's probabilities exactly, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.

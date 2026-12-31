@@ -96,9 +96,14 @@ class Summary(NamedTuple):
 
     ``measure`` says what is estimated. ``truth`` is its true value and ``recorded`` is what unlimited records
     would show. ``bias`` is the mean estimate minus the truth, on the log scale, or the logit scale for a
-    single share. ``coverage`` is the share of 95% intervals that hold the truth. ``rejection`` is the share of
-    p-values below the level, and NaN for a single share or rate, which has no p-value. ``failed`` counts
-    repetitions with no estimate, which the other columns leave out.
+    single share. ``coverage`` is the share of 95% intervals that hold the truth. Both are NaN when the truth is
+    undefined or at an end of the scale, such as an infinite dispersion or a share of 0, because no estimate can be
+    near it. ``rejection`` is the share of p-values below the level.
+
+    ``failed`` counts repetitions with no estimate, which the other columns leave out. ``no_error`` counts estimates
+    without a standard error, which coverage leaves out. ``no_p`` counts estimates without a p-value, which rejection
+    leaves out. A measure that never has a p-value, such as a single share or rate, has a NaN ``rejection`` and a
+    ``no_p`` of 0, because nothing went wrong.
     """
 
     cell: str
@@ -112,23 +117,30 @@ class Summary(NamedTuple):
     rejection: float
     rejection_mcse: float
     failed: int
+    no_error: int
+    no_p: int
 
 
-def _score(estimates: Array, truth: float, scale: Scale, level: float) -> tuple[float, float, float, float, float]:
-    count = len(estimates)
-    if count < 2:
-        return (np.nan,) * 5
-    error = estimates[:, 0] - scale.apply(truth)
-    covered = np.abs(error) <= stats.norm.ppf(0.975) * estimates[:, 1]
-    tested = np.isfinite(estimates[:, 2]).all()
-    rejection = float((estimates[:, 2] < level).mean()) if tested else np.nan
-    return (
-        float(error.mean()),
-        float(error.std(ddof=1) / count**0.5),
-        float(covered.mean()),
-        rejection,
-        float((rejection * (1 - rejection) / count) ** 0.5),
-    )
+def _score(estimates: Array, truth: float, scale: Scale, level: float) -> tuple[float, float, float, float, float, int, int, int]:
+    """Return the last eight fields of ``Summary``. Each figure uses every estimate that has what it needs."""
+    found = estimates[np.isfinite(estimates[:, 0])]
+    error, spread, p = found[:, 0] - scale.apply(truth), found[:, 1], found[:, 2]
+    has_error, has_p = np.isfinite(spread), np.isfinite(p)
+    bias = bias_mcse = coverage = rejection = rejection_mcse = np.nan
+    if np.isfinite(scale.apply(truth)):
+        if len(error) > 1:
+            bias, bias_mcse = float(error.mean()), float(error.std(ddof=1) / len(error) ** 0.5)
+        if has_error.sum() > 1:
+            coverage = float((np.abs(error) <= stats.norm.ppf(0.975) * spread)[has_error].mean())
+    if has_p.sum() > 1:
+        rejection = float((p[has_p] < level).mean())
+        rejection_mcse = float((rejection * (1 - rejection) / has_p.sum()) ** 0.5)
+    no_p = int((~has_p).sum()) if has_p.any() else 0
+    return bias, bias_mcse, coverage, rejection, rejection_mcse, len(estimates) - len(found), int((~has_error).sum()), no_p
+
+
+def _show(value: float, form: str, missing: str = "-") -> str:
+    return missing if np.isnan(value) else format(value, form)
 
 
 @dataclass(frozen=True)
@@ -149,21 +161,26 @@ class Results:
         for (cell, analysis), estimates in self.estimates.items():
             truth, recorded = self.truth[cell, analysis]
             estimand = self.estimands[analysis]
-            usable = estimates[np.isfinite(estimates[:, :2]).all(1)]
-            score = _score(usable, truth, estimand.scale, level)
-            rows.append(Summary(cell, analysis, estimand.measure, truth, recorded, *score, len(estimates) - len(usable)))
+            rows.append(Summary(cell, analysis, estimand.measure, truth, recorded, *_score(estimates, truth, estimand.scale, level)))
         return rows
 
     def table(self, level: float = LEVEL) -> str:
         """Format the summary as text. The range after a rejection rate is its 95% simulation error.
 
-        Bias is on the log scale, or the logit scale for a single share.
+        Bias is on the log scale, or the logit scale for a single share. A dash means that a figure does not exist.
+        Estimates without an error or a p-value are shown beside the failures when there are any.
         """
         rows = [("cell", "analysis", "measure", "truth", "recorded", "bias", "coverage", "rejected", "failed")]
         for row in self.summary(level):
+            values = (
+                _show(row.truth, ".3f", "undefined"),
+                _show(row.recorded, ".3f", "undefined"),
+                _show(row.bias, "+.3f"),
+                _show(row.coverage, ".1%"),
+            )
             rejected = "-" if np.isnan(row.rejection) else f"{row.rejection:.1%} ±{1.96 * row.rejection_mcse:.1%}"
-            shown = (f"{row.truth:.3f}", f"{row.recorded:.3f}", f"{row.bias:+.3f}", f"{row.coverage:.1%}", rejected)
-            rows.append((row.cell, row.analysis, row.measure, *shown, str(row.failed)))
+            partial = ", ".join(f"{count} {name}" for count, name in ((row.no_error, "no error"), (row.no_p, "no p")) if count)
+            rows.append((row.cell, row.analysis, row.measure, *values, rejected, f"{row.failed} (+{partial})" if partial else str(row.failed)))
         widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
         return "\n".join("  ".join(text.ljust(width) for text, width in zip(row, widths, strict=True)).rstrip() for row in rows)
 
