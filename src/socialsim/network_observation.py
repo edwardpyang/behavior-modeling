@@ -27,6 +27,9 @@ class NetworkDraw:
 
     def __post_init__(self) -> None:
         """Refuse records that do not belong to these contacts."""
+        latent, recorded = self.latent, self.recorded
+        if (latent.n_days, latent.n_people) != (recorded.n_days, recorded.n_people):
+            raise ValueError("records and contacts must cover the same days and people")
         check_seen(self.recorded, self.visible)
         if self.valid_day.shape != (self.latent.n_days,) or not np.all(
             np.isin(edge_codes(self.recorded), edge_codes(self.latent), assume_unique=True)
@@ -57,8 +60,8 @@ class NetworkCell:
         if visibility.shape != self.network.present.shape or not np.all((visibility >= 0) & (visibility <= 1)):
             raise ValueError("visibility must lie in [0, 1] for each day and person, [D, N]")
         object.__setattr__(self, "visibility", visibility)
-        if not np.allclose(self._kept, self._kept.swapaxes(1, 2), rtol=0):
-            raise ValueError("a network needs the same chance of recording in both directions")
+        if not np.array_equal(self._kept, self._kept.swapaxes(1, 2)):
+            raise ValueError("a network needs exactly the same chance of recording in both directions")
 
     @cached_property
     def _kept(self) -> Array:

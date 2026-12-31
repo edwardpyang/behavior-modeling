@@ -111,8 +111,9 @@ class Network:
             raise ValueError("present must be True or False for each day and person, [D, N]")
         if probability.shape != (size, size) or not np.all((probability >= 0) & (probability <= 1)):
             raise ValueError("probability must lie in [0, 1] for each pair of groups, [G, G]")
-        if not np.allclose(probability, probability.T, rtol=0):
-            raise ValueError("probability must be symmetric, because a contact has no direction")
+        # Exactly, because uneven activity can turn a tiny difference into a large one.
+        if not np.array_equal(probability, probability.T):
+            raise ValueError("probability must be exactly symmetric, because a contact has no direction")
         if not 0 <= self.persistence <= 1:
             raise ValueError("persistence must lie in [0, 1]")
         for name, value in {"groups": groups, "group": group, "present": present, "probability": probability}.items():

@@ -37,7 +37,7 @@ These are from 4,000 simulated datasets each, with a simulation error of at most
 
 Do not read the gap between the habit and network rows as the value of knowing both people. The models also differ in how many events a pair can have, and in how strong their dependence is.
 
-## Uneven activity is harmless only for the same people
+## Uneven activity did harm here only with new people
 
 | Setting                                                        | Interval misses the truth |
 | -------------------------------------------------------------- | ------------------------: |
@@ -50,7 +50,7 @@ Do not read the gap between the habit and network rows as the value of knowing b
 
 The simulation error is again at most ±1.5 points. The networks with the same people are also in the first table, drawn again here. The last row shows chance at work: 23.3% there and 25.6% here. A longer run of 20,000 datasets gave 25.0% (±0.6).
 
-If the same people appear in every repetition, their chances of meeting are fixed, and very likely or unlikely contacts vary *less* than average ones. That asks about these 80 people only. A study that wants to speak about people in general has to allow for having drawn others. Then a few very active people move the share, and the interval misses the truth in 38.3% of datasets. Matching the totals again for each set of people hides this.
+If the same people appear in every repetition, their chances of meeting are fixed. With independent pairs and a fixed expected total, unequal chances make the number of contacts vary *less*. That is proven for counts and not for shares, so take the rates above as findings for these settings. They are about these 80 people only. A study that wants to speak about people in general has to allow for having drawn others. Then a few very active people move the share, and the interval misses the truth in 38.3% of datasets. Matching the totals again for each set of people hides this.
 
 The share is also slightly too high with new people: +0.015 on the logit scale (±0.003), which is significant and small.
 
@@ -104,6 +104,24 @@ These are calculated exactly, and 2,000 simulated datasets agree with them to wi
 This separates these examples. It does not identify the reason in real records, where other reasons and unequal recording can produce the same figures.
 
 `AgentEngine` can produce the taste for a group, but not name the second person. With a habit of 0.8, a person's first two events are with the same group in 81.9% of cases (±0.3, exactly 82%), and in 50.2% with no habit (exactly 50%).
+
+## Would knowing the pair predict tomorrow better?
+
+A forecast that knows who met whom can look good for another reason: some people meet everybody. So a fair test compares it with forecasts that know only groups or single people. This checks the test itself, in five made-up worlds where the answer is known. Each has 120 people, 21 days to learn from and 7 to predict. The figures are mean squared errors times 1,000 (Brier scores) over 60 studies, where lower is better.
+
+| World                                      | Group rates | Individual histories | Fitted activity | Persistence | Pair history | Pairs credited   |
+| ------------------------------------------ | ----------: | -------------------: | --------------: | ----------: | -----------: | ---------------- |
+| Pairs of the same groups are alike         |       47.90 |                48.05 |           47.95 |       47.90 |        49.81 | Neither          |
+| People differ in activity                  |       47.94 |                38.07 |           37.60 |       45.67 |        39.10 | Neither          |
+| A few people are 100 times as active       |       47.40 |                28.49 |           25.88 |       37.56 |        26.98 | Neither          |
+| Pairs differ for good                      |       47.87 |                47.31 |           47.56 |       46.01 |        40.02 | Both             |
+| Pairs often repeat what they did yesterday |       47.65 |                47.98 |           47.77 |       35.70 |        51.76 | Persistence only |
+
+A pair forecast is credited only if it beats all three others by more than three simulation errors. A tie is not a win.
+
+- **The test is right in all five.** It credits pairs only where pairs carry information.
+- **The third world shows why the fitted activity is needed.** Pair history beats the other two there, although no pair has any memory or preference.
+- **A win is about prediction.** Persistence wins where pairs differ for good, and nobody there remembers yesterday.
 
 ## Speed and memory
 

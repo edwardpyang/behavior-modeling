@@ -19,6 +19,7 @@ from comparisons import (
     match_average,
     match_totals,
     networks,
+    pooled_ratio,
     uneven_activity,
     with_same_totals,
 )
@@ -180,3 +181,31 @@ def test_command_line_output(capsys):
     shown = capsys.readouterr().out
     assert shown.count("spread/error") == 4
     assert "meet again" in shown
+
+
+def test_return_visits_pool_contacts_over_draws():
+    """Two people of A always meet, and each meets the person of B half of the time."""
+    chance = np.array([[1, 0.5], [0.5, 0]])
+    found = describe_people(Network(("A", "B"), np.array([0, 0, 1]), np.ones((2, 3), bool), chance), 4000)
+    # Expected returns are 1 + 1/4 + 1/4, from 1 + 1/2 + 1/2 contacts. The average share in one draw would be 19/24.
+    assert found.repeat_expected == pytest.approx(0.75)
+    assert abs(found.repeat_share - 0.75) < 5 * found.repeat_mcse < 0.03
+    assert found.empty == 0
+
+
+def test_draws_without_contacts_are_counted_and_do_not_spoil_the_rest():
+    pair = Network(("A",), np.array([0, 0]), np.ones((2, 2), bool), np.array([[0.3]]))
+    found = describe_people(pair, 2000)
+    assert found.empty == pytest.approx(1400, abs=100)
+    assert abs(found.repeat_share - 0.3) < 5 * found.repeat_mcse
+    never = describe_people(replace(pair, probability=np.array([[0.0]])), 10)
+    assert np.isnan(never.repeat_share)
+    assert never.empty == 10
+
+
+def test_error_of_a_pooled_ratio():
+    generator = np.random.default_rng(1)
+    whole = generator.poisson(5, (4000, 50))
+    ratios = [pooled_ratio(generator.binomial(row, 0.3), row) for row in whole]
+    values, errors = np.array(ratios).T
+    assert values.std() == pytest.approx(errors.mean(), rel=0.1)

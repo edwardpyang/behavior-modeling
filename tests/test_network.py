@@ -237,3 +237,19 @@ def test_contacts_of_absent_people_are_refused(here, message):
     check_seen(edges, AWAY)
     with pytest.raises(ValueError, match=message):
         check_seen(edges, here)
+
+
+def test_nearly_symmetric_chances_are_refused():
+    """Strong activity would turn this difference into 0.9 expected contacts in one order of people and 0 in the other."""
+    with pytest.raises(ValueError, match="exactly symmetric"):
+        Network(("a", "b"), np.array([0, 1]), np.ones((1, 2), bool), np.array([[0, 1e-9], [0, 0]]), activity=np.array([1e5, 1e5]))
+
+
+def test_the_order_of_people_does_not_matter():
+    generator = np.random.default_rng(3)
+    group, activity = np.repeat([0, 1, 2], [3, 4, 5]), np.exp(generator.normal(0, 4, 12))
+    chance, present = np.array([[0.5, 1e-9, 0], [1e-9, 0.2, 1], [0, 1, 0.3]]), generator.random((3, 12)) < 0.8
+    order = generator.permutation(12)
+    one = Network(("a", "b", "c"), group, present, chance, activity=activity)
+    other = Network(("a", "b", "c"), group[order], present[:, order], chance, activity=activity[order])
+    assert other.expected() == pytest.approx(one.expected(), rel=1e-12)

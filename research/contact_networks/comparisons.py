@@ -282,29 +282,45 @@ def compare(cells: Mapping[str, Condition], repetitions: int, workers: int, *, s
 
 
 class People(NamedTuple):
-    """What only a network can say: how contacts are spread over people, and how many pairs meet again the next day."""
+    """What only a network can say: how contacts are spread over people, and how many pairs meet again the next day.
+
+    ``repeat_share`` pools contacts over all draws, so it can be compared with ``repeat_expected``, a ratio of expected
+    counts. An average of the share in each draw is another number. ``empty`` counts draws with no contact that could
+    be repeated. They add nothing to the pooled share, which is NaN if every draw is empty.
+    """
 
     degree: float
     degree_spread: float
     repeat_share: float
     repeat_mcse: float
     repeat_expected: float
+    empty: int
+
+
+def pooled_ratio(part: Array, whole: Array) -> tuple[float, float]:
+    """Return the ratio of two totals over independent draws, and its simulation error. NaN if there is nothing to divide by."""
+    if not whole.sum() > 0:
+        return np.nan, np.nan
+    ratio = part.sum() / whole.sum()
+    return float(ratio), float((part - ratio * whole).std(ddof=1) / whole.mean() / len(whole) ** 0.5)
 
 
 def describe_people(network: Network, repetitions: int, seed: int = 1) -> People:
     """Summarize true contacts over many draws. The spread is between people, in their average daily contacts."""
-    known, degrees, shares = np.ones(len(network.present), bool), [], []
+    known, degrees, pairs = np.ones(len(network.present), bool), [], []
     for number in range(repetitions):
         edges = network.draw(stream(seed, number, "contacts", "people"))
         found = summarize_edges(edges, network.group, network.present, network.present, known)
         degrees.append(found["degree"].mean(0))
-        shares.append(found["returned"].sum() / found["prior"].sum())
+        pairs.append([found["returned"].sum(), found["prior"].sum()])
+    returned, prior = np.array(pairs).T
     person = np.mean(degrees, 0)
     one, other = np.triu_indices(network.group.size, 1)
     odds = logit(network.probability[network.group[one], network.group[other]])
     chance = expit(odds if network.activity is None else odds + np.log(network.activity[one] * network.activity[other]))
-    again = network.persistence + (1 - network.persistence) * (chance**2).sum() / chance.sum()
-    return People(person.mean(), person.std(), np.mean(shares), np.std(shares, ddof=1) / repetitions**0.5, float(again))
+    fresh = float((chance**2).sum() / chance.sum()) if chance.any() else np.nan
+    again = network.persistence + (1 - network.persistence) * fresh
+    return People(person.mean(), person.std(), *pooled_ratio(returned, prior), again, int((prior == 0).sum()))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -323,7 +339,7 @@ def main(argv: list[str] | None = None) -> None:
     print("\nWhat only a network says. Daily contacts per person, their spread between people, and pairs that meet again the next day.")
     for name, network in networks().items():
         found = describe_people(network, max(2, args.repetitions // 10))
-        again = f"{found.repeat_share:.1%} ±{1.96 * found.repeat_mcse:.1%}, expected {found.repeat_expected:.1%}"
+        again = f"{found.repeat_share:.1%} ±{1.96 * found.repeat_mcse:.1%}, expected {found.repeat_expected:.1%}, {found.empty} draws without any"
         print(f"{name:35s} degree {found.degree:.2f}, spread {found.degree_spread:.2f}, meet again {again}")
 
 

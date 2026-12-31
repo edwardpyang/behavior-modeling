@@ -59,6 +59,7 @@ study-presymptomatic:
 study-contact-networks:
 	uv run python research/contact_networks/comparisons.py --workers $(WORKERS)
 	uv run python research/contact_networks/benchmark.py
+	uv run python research/contact_networks/forecasts.py --workers $(WORKERS)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

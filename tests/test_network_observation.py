@@ -54,6 +54,28 @@ def test_draws_match_expected_contacts_and_records(name):
     assert misfit([np.bincount(edges.day, minlength=DAYS) for edges in contacts], cell.truth().sum((1, 2))) < 5
 
 
+def one_contact(left, right, people, days=1):
+    return DailyEdges(np.array([0]), np.array([left]), np.array([right]), n_days=days, n_people=people)
+
+
+def test_records_must_cover_the_same_people_and_days():
+    # With five and with four people, these two different contacts have the same edge code.
+    latent, recorded = one_contact(1, 2, 5), one_contact(1, 3, 4)
+    assert edge_codes(latent) == edge_codes(recorded)
+    empty = DailyEdges(*[np.zeros(0, int)] * 3, n_days=1, n_people=4)
+    longer = DailyEdges(*[np.zeros(0, int)] * 3, n_days=2, n_people=5)
+    for other in (recorded, empty, longer):
+        with pytest.raises(ValueError, match="same days and people"):
+            NetworkDraw(latent, other, np.ones((other.n_days, other.n_people), bool), np.ones(1, bool))
+
+
+def test_retention_must_be_exactly_the_same_in_both_directions():
+    kept = np.ones((3, 3))
+    kept[0, 1] -= 1e-12
+    with pytest.raises(ValueError, match="both directions"):
+        NetworkCell(PLAIN, ALL_SEEN, Pipeline((Reporting(kept),)))
+
+
 def pair_records(probability, visible, kept):
     """List what one pair's day can look like, as {recorded: chance}, by going through every case."""
     chance = {True: 0.0, False: 0.0}
