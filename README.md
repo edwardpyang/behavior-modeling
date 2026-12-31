@@ -182,7 +182,7 @@ Both use the same observation kernel and give the same expected counts.
 
 ### Did most infections happen before symptoms?
 
-[research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. The share was 57% for infectors who fell ill early in the outbreak and 93% for later ones, so one figure hides a change.
+[research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. A fitted curve gives 78%, and grouping pairs that may not be independent widens its interval to 65% to 95%. There are signs that the share rose during the outbreak, but they depend on how the pairs are divided.
 
 The next two studies use made-up data.
 

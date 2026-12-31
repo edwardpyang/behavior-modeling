@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from scipy import stats
+from scipy.optimize import minimize
 
 from socialsim import (
     Analysis,
@@ -18,6 +19,7 @@ from socialsim import (
     fit_times,
     free_profile,
     joint_fit,
+    onset,
     rng,
     share_bounds,
     window_end,
@@ -125,6 +127,15 @@ def test_sparse_or_uninformative_pairs_have_no_estimate():
     for records in (empty, same):
         assert np.isnan(joint_fit(AskedOfPairs(records, ShareBefore())).point)
     assert np.isnan(window_start(AskedOfPairs(same, ShareBefore())).point)  # All before: the logit is infinite.
+
+
+def test_a_search_that_stops_early_is_not_an_estimate(monkeypatch):
+    def hurried(loss, start, method, options):
+        return minimize(loss, start, method=method, options=options | {"maxiter": 1})
+
+    assert np.isfinite(fit_times(MADE_UP).mean)
+    monkeypatch.setattr(onset, "minimize", hurried)
+    assert np.isnan(fit_times(MADE_UP).mean)
 
 
 def test_records_alone_do_not_answer():

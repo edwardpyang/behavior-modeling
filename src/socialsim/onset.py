@@ -19,7 +19,7 @@ STEP = 1e-3  # For numerical derivatives.
 UNFITTED = 1e10
 PROFILE_STEPS, PROFILE_TOLERANCE = 5_000, 1e-9
 # Fits that end outside these limits have not found a curve: the likelihood keeps rising toward an edge.
-SPREADS, SHAPES = (0.02, 100.0), (0.05, 2_000.0)
+SPREADS, SHAPES = (0.05, 100.0), (0.05, 2_000.0)
 
 
 class PairQuestion(Protocol):
@@ -113,6 +113,9 @@ def fit_times(records: PairRecords, curve: Any = stats.norm) -> FittedTimes:
     Each record counts every day in its window, weighed by how likely the curves make it. ``curve`` is any
     distribution in SciPy that has only a location and a scale. This assumes that pairs are independent, that no pairs
     are missing because of their dates, and that the dates are right apart from the windows.
+
+    Everything is NaN if there is no best curve. That happens when infection could always have come at the same time,
+    as in very few pairs or in pairs from one event, because the fitted spread then shrinks to nothing.
     """
     unfitted = FittedTimes(np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.full((4, 4), np.nan))
     if records.count.sum() <= 0:

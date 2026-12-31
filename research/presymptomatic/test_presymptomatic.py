@@ -1,4 +1,5 @@
 import numpy as np
+import presymptomatic
 import pytest
 from presymptomatic import (
     ERRORS,
@@ -6,6 +7,7 @@ from presymptomatic import (
     METHODS,
     Study,
     changing,
+    describe_truth,
     draw_dates,
     early_and_late,
     error_table,
@@ -16,7 +18,9 @@ from presymptomatic import (
     main,
     on_the_day,
     read_pairs,
+    trend,
     truth_behind,
+    two_sided,
     without_repeats,
 )
 
@@ -54,18 +58,26 @@ def test_errors_move_the_answer_as_reported():
     assert set(METHODS) < set(table["nothing"])
 
 
+# Standard errors of the four fitted numbers in 93 pairs.
+SPREAD = np.array([0.26, 0.09, 0.06, 0.17])
+
+
 def test_truth_behind_a_fit_gives_that_fit_back():
     dates = ERRORS["infector's day misremembered by 1 (sd)"]
-    behind = truth_behind(LIKE_GUANGDONG, dates)
-    assert behind is not None
+    behind, miss = truth_behind(LIKE_GUANGDONG, SPREAD, dates)
+    assert miss < 0.05
     # Errors in the zero of the clock add their variance to the spread of times and leave the means alone.
     assert behind.sd == pytest.approx((LIKE_GUANGDONG.sd**2 - 1) ** 0.5, abs=0.03)
     assert behind.mean == pytest.approx(LIKE_GUANGDONG.mean, abs=0.01)
     assert behind.incubation_mean == pytest.approx(5.8, abs=0.02)
 
 
-def test_a_firm_cut_two_days_before_cannot_give_this_fit():
-    assert truth_behind(LIKE_GUANGDONG, ERRORS["traced from 2 days before"]) is None
+def test_tracing_limits_can_hide_a_lot_or_be_ruled_out():
+    four, two = (truth_behind(LIKE_GUANGDONG, SPREAD, ERRORS[f"traced from {days} days before"]) for days in (4, 2))
+    assert four.miss < 1 < two.miss
+    assert four.world.share_before > 0.9
+    assert describe_truth(four).startswith("about")
+    assert describe_truth(two).startswith("nothing close")
 
 
 def test_events_share_infection_and_not_incubation():
@@ -84,15 +96,81 @@ def test_grouping_pairs_widens_the_interval():
     assert together[1] - together[0] > 1.3 * (alone[1] - alone[0])
 
 
-def test_an_outbreak_that_changed_is_told_from_one_that_did_not(outbreak):
-    assert early_and_late(outbreak, 60, 1)["p"] > 0.05
-    late = outbreak.ill >= np.median(outbreak.ill)
-    dates = outbreak.dates.copy()
-    dates[late] -= [4, 4, 4]  # Four days earlier, on both the window and the day of symptoms.
-    changed = Study(dates, outbreak.ill)
-    found = early_and_late(changed, 60, 1)
-    assert found["p"] < 0.05
-    assert found["share"][1] > found["share"][0] + 0.2
+def test_grouped_interval_holds_95_percent(monkeypatch):
+    """With an average in place of the fit, the interval must match the one for a mean."""
+
+    class Average:
+        def __init__(self, records):
+            self.share_before = records.count @ records.first / records.count.sum()
+
+    monkeypatch.setattr(presymptomatic, "fit_times", Average)
+    first = np.random.default_rng(1).integers(-50, 50, 200)
+    study = Study(np.stack([first, first, np.full(200, 60)], 1), np.arange(200))
+    low, high = interval_by_group(study, study.ill, 4000, 1)["interval"]
+    assert high - low == pytest.approx(2 * 1.96 * first.std() / 200**0.5, rel=0.06)
+
+
+def shifted(ill, days):
+    """Return a made-up outbreak in which pairs whose infectors fell ill on some days were infected five days earlier."""
+    dates = draw_dates(LIKE_GUANGDONG, np.arange(len(ill)), np.random.default_rng(4))
+    return Study(np.where(np.isin(ill, days)[:, None], dates - 5, dates + 1), ill)
+
+
+def test_cuts_keep_days_whole_and_leave_enough_pairs():
+    ill = np.repeat([0, 2, 3, 7, 9], [15, 10, 12, 18, 25])
+    cuts = early_and_late(shifted(ill, [7, 9]), 2, 1)["cuts"]
+    assert [(row["late from"], row["pairs"]) for row in cuts] == [(3, [25, 55]), (7, [37, 43]), (9, [55, 25])]
+    middle = cuts[1]["share"]
+    assert middle[0] < 0.75 < 0.95 < middle[1]
+
+
+def test_one_unusual_day_is_not_a_change():
+    """The p-value counts days, not pairs. Shuffling pairs would call this significant."""
+    ill = np.repeat(np.arange(6), 12)
+    found = early_and_late(shifted(ill, [5]), 60, 1)
+    last = found["cuts"][-1]
+    assert last["share"][1] > last["share"][0] + 0.1
+    assert last["p"] > 0.1
+    assert found["any cut"]["p"] > 0.1
+
+
+def test_a_change_over_many_days_is_found_in_either_direction(monkeypatch):
+    monkeypatch.setattr(presymptomatic, "LEAST", 44)  # Fewer cuts, to save time.
+    ill = np.repeat(np.arange(24), 4)
+    for days, sign in ((np.arange(12, 24), 1), (np.arange(12), -1)):
+        study = shifted(ill, days)
+        found = early_and_late(study, 40, 1)
+        middle = next(row for row in found["cuts"] if row["late from"] == 12)
+        assert sign * (middle["share"][1] - middle["share"][0]) > 0.2
+        assert middle["p"] < 0.05
+        assert found["any cut"]["p"] < 0.05
+        moved = trend(study, 1)["middle"]
+        assert sign * moved["correlation"] < -0.4
+        assert moved["p"] < 0.01
+
+
+def test_workers_do_not_change_the_comparison():
+    study = shifted(np.repeat(np.arange(6), 12), [4, 5])
+    assert early_and_late(study, 6, 1) == early_and_late(study, 6, 1, workers=2)
+
+
+def test_two_sided_p_by_hand():
+    shuffled = np.array([-4, -1, 0, 1, 3, np.nan])
+    assert two_sided(3, shuffled) == two_sided(-3, shuffled) == pytest.approx(3 / 6)
+
+
+def test_a_pair_is_seen_once_both_people_are_ill():
+    # The second person of the last pair fell ill three days before the infector did.
+    study = Study(np.array([[0, 0, 4], [-6, -5, -3]]), np.array([1, 6]))
+    assert [study.seen_by(day).tolist() for day in (4, 5, 6)] == [[False, False], [True, False], [True, True]]
+
+
+def test_a_changing_outbreak_keeps_its_halves_apart():
+    ill = np.repeat(np.arange(24), 4)
+    study = shifted(ill, np.arange(12, 24))
+    draws = [changing(study, 12)(np.random.default_rng(number)) for number in range(20)]
+    early, late = (np.mean([dates[part, 0].mean() for dates in draws]) for part in (ill < 12, ill >= 12))
+    assert early - late == pytest.approx(6, abs=1)
 
 
 def test_following_an_outbreak(outbreak):
@@ -101,17 +179,21 @@ def test_following_an_outbreak(outbreak):
     assert first["pairs"] < last["pairs"] == 93
     assert first["incubation change expected"][0] < 0 < first["share change expected"][0]
     assert last["share change expected"] == [0, 0, 0]
-    assert changing(outbreak)(np.random.default_rng(1)).shape == (93, 3)
+    assert changing(outbreak, 9)(np.random.default_rng(1)).shape == (93, 3)
 
 
 def test_days_of_symptoms_are_counted():
     study = Study(np.array([[0, 0, 4], [0, 0, 5], [0, 0, 3], [-2, 0, 4]]), np.array([1, 1, 2, 2]))
+    fewer = on_the_day(Study(study.dates[:3], study.ill[:3]), LIKE_GUANGDONG)
     found = on_the_day(study, LIKE_GUANGDONG)
     assert (found["known"], found["largest event"]) == (3, 2)
-    assert 0 < found["expected"] < 1
+    # Only pairs with an exact day can be known to be infected on it, so the last pair adds nothing.
+    assert 0 < found["expected"] == fewer["expected"] < 1
 
 
-def test_study_runs_without_the_published_pairs(tmp_path, capsys):
+def test_study_runs_without_the_published_pairs(tmp_path, capsys, monkeypatch):
+    few = ("nothing", "infector's day misremembered by 1 (sd)", "outbreak growing 10% a day")
+    monkeypatch.setattr(presymptomatic, "ERRORS", {name: ERRORS[name] for name in few})
     main(["--repetitions", "3", "--output", str(tmp_path / "out.json")])
     printed = capsys.readouterr().out
     assert "MADE-UP pairs" in printed

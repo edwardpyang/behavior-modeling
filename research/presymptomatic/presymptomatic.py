@@ -12,13 +12,15 @@ import hashlib
 import json
 import sys
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import stats
-from scipy.optimize import root
+from scipy.optimize import least_squares
 
 from socialsim import (
     Analysis,
@@ -64,6 +66,9 @@ ERRORS = {
     "outbreak growing 10% a day": Dates(WINDOW, followed=0.1),
     "outbreak growing 20% a day": Dates(WINDOW, followed=0.2),
 }
+LEAST = 20  # Pairs on each side of a cut between early and late ones.
+TREND_SHUFFLES = 10_000
+EXACT, CLOSE = 0.05, 1.0  # Standard errors by which a world may miss a fit, to give it exactly or nearly.
 STAGES = (10, 12, 14, 17)  # Days after the first infector fell ill at which to look again.
 
 
@@ -152,29 +157,81 @@ def interval_by_group(study: Study, group: Array, repetitions: int, seed: int) -
     return {"groups": len(members), "interval": np.nanpercentile(found, [2.5, 97.5]).tolist(), "failed": int(np.isnan(found).sum())}
 
 
-def early_and_late(study: Study, repetitions: int, seed: int) -> dict[str, Any]:
-    """Compare pairs whose infector fell ill before the median day with the rest.
+def shares_by_cut(study: Study, order: Array) -> Array:
+    """Return the size of the first part and the share before symptoms in both parts, for each cut in the order of days, [cuts, 3].
 
-    The p-value shuffles whole days on which infectors fell ill, so all pairs from one day count as one observation.
+    ``order`` lists the days on which infectors fell ill. A cut never divides a day, and leaves enough pairs on both sides.
     """
-    days, pairs = np.unique(study.ill, return_counts=True)
-    early = study.ill < np.median(study.ill)
+    rows = []
+    for taken in range(1, len(order)):
+        first = np.isin(study.ill, order[:taken])
+        if min(first.sum(), (~first).sum()) >= LEAST:
+            parts = [fit_times(study.records(part)).share_before for part in (first, ~first)]
+            rows.append([first.sum(), *parts])
+    return np.array(rows, float).reshape(-1, 3)
 
-    def shares(first: Array) -> tuple[float, float]:
-        return fit_times(study.records(first)).share_before, fit_times(study.records(~first)).share_before
 
-    before, after = shares(early)
-    differences = np.empty(repetitions)
-    for number in range(repetitions):
-        order = rng.stream(seed, number, "early and late").permutation(len(days))
-        # Take whole days until the first part is as close as possible to its real size.
-        taken = int(np.abs(pairs[order].cumsum() - early.sum()).argmin()) + 1
-        first = np.isin(study.ill, days[order[:taken]])
-        part = shares(first) if not first.all() else (np.nan, np.nan)
-        differences[number] = part[1] - part[0]
-    usable = differences[np.isfinite(differences)]
-    p = float((1 + (np.abs(usable) >= abs(after - before)).sum()) / (1 + len(usable)))
-    return {"pairs": [int(early.sum()), int((~early).sum())], "share": [before, after], "p": p, "failed": repetitions - len(usable)}
+def shuffled_differences(study: Study, sizes: Array, seed: int, number: int) -> Array:
+    """Shuffle whole days. Return the difference at the cut closest to each size, and then the largest at any cut."""
+    order = rng.stream(seed, number, "early and late").permutation(np.unique(study.ill))
+    cuts = shares_by_cut(study, order)
+    change = cuts[:, 2] - cuts[:, 1]
+    if not np.isfinite(change).any():
+        return np.full(len(sizes) + 1, np.nan)
+    closest = np.abs(cuts[:, 0] - sizes[:, None]).argmin(1)
+    return np.r_[change[closest], np.nanmax(np.abs(change))]
+
+
+def two_sided(found: float, shuffled: Array) -> float:
+    """Return how often a shuffled value is at least as far from 0, among those that exist."""
+    usable = shuffled[np.isfinite(shuffled)]
+    return float((1 + (np.abs(usable) >= abs(found) - 1e-12).sum()) / (1 + len(usable)))
+
+
+def early_and_late(study: Study, repetitions: int, seed: int, workers: int = 1) -> dict[str, Any]:
+    """Compare pairs whose infector fell ill early with later ones, at every cut that leaves enough pairs on both sides.
+
+    The p-values shuffle whole days on which infectors fell ill, so all pairs from one day count as one observation.
+    ``any cut`` allows for having looked at every cut.
+    """
+    days = np.unique(study.ill)
+    cuts = shares_by_cut(study, days)
+    shuffle = partial(shuffled_differences, study, cuts[:, 0], seed)
+    if workers == 1:
+        shuffled = np.array([shuffle(number) for number in range(repetitions)])
+    else:
+        with ProcessPoolExecutor(workers) as pool:
+            shuffled = np.array(list(pool.map(shuffle, range(repetitions), chunksize=10)))
+    rows = []
+    for place, (size, early, late) in enumerate(cuts):
+        first_late = int(days[np.searchsorted(np.cumsum(np.unique(study.ill, return_counts=True)[1]), size) + 1])
+        p = two_sided(late - early, shuffled[:, place]) if np.isfinite(late - early) else np.nan
+        failed = int(np.isnan(shuffled[:, place]).sum())
+        rows.append({"late from": first_late, "pairs": [int(size), len(study.ill) - int(size)], "share": [early, late], "p": p, "failed": failed})
+    largest = float(np.nanmax(np.abs(cuts[:, 2] - cuts[:, 1])))
+    return {"cuts": rows, "any cut": {"largest": largest, "p": two_sided(largest, shuffled[:, -1])}}
+
+
+def trend(study: Study, seed: int) -> dict[str, dict[str, float]]:
+    """Return the correlation of the infector's day with each way to place infection, and a p-value that shuffles whole days.
+
+    No cut is needed. It says whether infection moved, and not what share came before symptoms.
+    """
+    days, place = np.unique(study.ill, return_inverse=True)
+    generator = rng.stream(seed, 0, "trend")
+    shuffled = np.array([generator.permutation(days)[place] for _ in range(TREND_SHUFFLES)])
+    table = {}
+    for name, infected in (("start", study.dates[:, 0]), ("middle", study.dates[:, :2].mean(1)), ("end", study.dates[:, 1])):
+        apart = infected - infected.mean()
+
+        def correlation(ill: Array, apart: Array = apart) -> Array:
+            centered = ill - ill.mean(-1, keepdims=True)
+            result: Array = centered @ apart / ((centered**2).sum(-1) * (apart**2).sum()) ** 0.5
+            return result
+
+        found = float(correlation(study.ill))
+        table[name] = {"correlation": found, "p": two_sided(found, correlation(shuffled))}
+    return table
 
 
 def world_of(fit: FittedTimes, pairs: int) -> Pairs:
@@ -182,29 +239,54 @@ def world_of(fit: FittedTimes, pairs: int) -> Pairs:
     return Pairs(fit.mean, fit.sd, fit.incubation_mean, fit.incubation_shape, pairs)
 
 
-def truth_behind(found: Pairs, dates: Dates) -> Pairs | None:
-    """Return the world in which these errors make ``joint_fit`` find what it found, or None if there is no such world.
+class Behind(NamedTuple):
+    """The world that comes closest to giving a fit once dates have an error.
 
-    It matches all four numbers of the fit, not only the share.
+    ``miss`` is the largest gap between the four fitted numbers and the real ones, in standard errors of the fit.
+    """
+
+    world: Pairs
+    miss: float
+
+
+def truth_behind(found: Pairs, spread: Array, dates: Dates) -> Behind:
+    """Find the world in which these errors bring ``joint_fit`` closest to what it found.
+
+    It matches all four numbers of the fit, not only the share. ``spread`` holds their standard errors.
     """
     target = np.array([found.mean, *np.log([found.sd, found.incubation_mean, found.incubation_shape])])
 
     def world(at: Array) -> Pairs:
-        spread, mean, shape = np.exp(np.clip(at[1:], -4, 5)).tolist()
-        return Pairs(float(at[0]), spread, mean, shape, found.pairs)
+        sd, mean, shape = np.exp(np.clip(at[1:], -4, 5)).tolist()
+        return Pairs(float(at[0]), sd, mean, shape, found.pairs)
 
     def miss(at: Array) -> Array:
-        cell = PairCell(world(at), dates)
-        fit = fit_times(SHARE.tables(cell.recorded(), cell.groups).records)
+        try:
+            cell = PairCell(world(at), dates)
+            fit = fit_times(SHARE.tables(cell.recorded(), cell.groups).records)
+        except ValueError:  # These times spread too widely to simulate.
+            return np.full(4, 50.0)
         if not np.isfinite(fit.mean):
-            return np.full(4, 10.0)
-        return np.array([fit.mean, *np.log([fit.sd, fit.incubation_mean, fit.incubation_shape])]) - target
+            return np.full(4, 50.0)
+        gap: Array = np.array([fit.mean, *np.log([fit.sd, fit.incubation_mean, fit.incubation_shape])]) - target
+        return gap / spread
 
-    try:
-        solution = root(miss, target, options={"eps": 1e-3, "xtol": 1e-5})
-    except ValueError:  # The search left the times that can be simulated.
-        return None
-    return world(solution.x) if np.abs(solution.fun).max() < 1e-3 else None
+    searches = []
+    # Start again further from the fit only if the first search does not reach it.
+    for move in ((0, 0), (-1.5, 0), (-3, 0.2)):
+        searches.append(least_squares(miss, target + [*move, 0, 0], diff_step=1e-3, max_nfev=15))
+        if np.abs(searches[-1].fun).max() < EXACT:
+            break
+    best = min(searches, key=lambda search: search.cost)
+    return Behind(world(best.x), float(np.abs(best.fun).max()))
+
+
+def describe_truth(behind: Behind) -> str:
+    """Say what is true behind a fit, if anything comes close enough to it."""
+    if behind.miss >= CLOSE:
+        return f"nothing close (off by {behind.miss:.1f} standard errors)"
+    about = "" if behind.miss < EXACT else f"about, off by {behind.miss:.1f} standard errors: "
+    return f"{about}{behind.world.share_before:.0%}, {behind.world.incubation_mean:.1f} days"
 
 
 def error_table(world: Pairs) -> dict[str, dict[str, float]]:
@@ -253,9 +335,9 @@ def follow(study: Study, draw: Callable[[np.random.Generator], Array], repetitio
     return table
 
 
-def changing(study: Study) -> Callable[[np.random.Generator], Array]:
-    """Return a way to draw outbreaks in which early and late pairs follow their own fits, in apparent events."""
-    early = study.ill < np.median(study.ill)
+def changing(study: Study, cut: float) -> Callable[[np.random.Generator], Array]:
+    """Return a way to draw outbreaks in which pairs follow one fit before day ``cut`` and another from then on, in apparent events."""
+    early = study.ill < cut
     parts = [(part, world_of(fit_times(study.records(part)), int(part.sum()))) for part in (early, ~early)]
 
     def draw(generator: np.random.Generator) -> Array:
@@ -322,24 +404,29 @@ def main(argv: list[str] | None = None) -> None:
     for name, row in grouped.items():
         (a, b), failed = row["interval"], row["failed"]
         print(f"Interval if pairs are grouped by {name}: {a:.0%} to {b:.0%} ({row['groups']} groups, {failed} failed)")
-    halves = early_and_late(study, args.repetitions, args.seed)
-    (a, b), (c, d) = halves["pairs"], halves["share"]
-    print(f"Infectors who fell ill early ({a} pairs): {c:.0%}; late ({b}): {d:.0%}; p = {halves['p']:.3f}, {halves['failed']} failed\n")
+    halves = early_and_late(study, args.repetitions, args.seed, args.workers)
+    print("By the day on which infectors fell ill")
+    for row in halves["cuts"]:
+        (a, b), (c, d) = row["pairs"], row["share"]
+        print(f"  late from day {row['late from']:2d}: {a} pairs {c:.0%}, {b} pairs {d:.0%}, p = {row['p']:.3f}, {row['failed']} failed")
+    print(f"  allowing for the choice of cut: largest difference {halves['any cut']['largest']:.0%}, p = {halves['any cut']['p']:.3f}")
+    moved = trend(study, args.seed)
+    print("  correlation with infection: " + ", ".join(f"{n} of window {v['correlation']:+.2f} (p = {v['p']:.3f})" for n, v in moved.items()))
+    print()
 
     print("If the fit is right, what each method would find in unlimited pairs, and what is true if the fit was fooled")
     table: dict[str, dict[str, Any]] = {name: dict(row) for name, row in error_table(world).items()}
     print(f"  {'error':40s}" + "".join(f"{name:>10s}" for name in METHODS) + "  incubation     truth behind the fit")
     for name, row in table.items():
-        behind = truth_behind(world, ERRORS[name])
-        row["truth"] = None if behind is None else {"share": behind.share_before, "incubation": behind.incubation_mean}
-        text = "none found" if behind is None else f"{behind.share_before:.0%}, {behind.incubation_mean:.1f} days"
-        print(f"  {name:40s}" + "".join(f"{row[method]:10.0%}" for method in METHODS) + f"{row['incubation']:10.1f}     {text}")
+        behind = truth_behind(world, np.diag(curves["normal"].covariance) ** 0.5, ERRORS[name])
+        row["truth"] = {"share": behind.world.share_before, "incubation": behind.world.incubation_mean, "miss": behind.miss}
+        print(f"  {name:40s}" + "".join(f"{row[method]:10.0%}" for method in METHODS) + f"{row['incubation']:10.1f}     {describe_truth(behind)}")
 
     print("\nAs the outbreak was followed: found, and change from the end with what the final fit expects (95% range)")
     outbreaks = {
         "one share, pairs infected one by one": lambda generator: draw_dates(world, np.arange(total), generator),
         "one share, pairs infected in apparent events": lambda generator: draw_dates(world, study.events(), generator),
-        "a share that changed halfway, in apparent events": changing(study),
+        "a share that changed at the median day, in apparent events": changing(study, float(np.median(study.ill))),
     }
     course = {name: follow(study, draw, args.repetitions, args.seed) for name, draw in outbreaks.items()}
     for name, looks in course.items():
@@ -365,6 +452,7 @@ def main(argv: list[str] | None = None) -> None:
             "day 0": day,
             "grouped": grouped,
             "early and late": halves,
+            "trend": moved,
             "curves": {name: [fit.share_before, fit.log_likelihood] for name, fit in curves.items()},
             "errors": table,
             "followed": course,

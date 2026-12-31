@@ -79,8 +79,12 @@ Every step is a linear change to the table of first day, last day and symptom da
 ### What the study found that this plan did not expect
 
 - **The spike on the day of symptoms is probably one event.** This plan asked whether it was real or heaped. Of the 15 pairs known to be infected on that day, 12 share the infector's day of symptoms and the same one-day window.
-- **The share changed during the outbreak**, from 57% to 93% (p = 0.008). That accounts for the prediction that failed on real dates. This plan had left changes over time out of scope, and `Pairs` still does.
-- **Clustering can be approximated after all**, by grouping pairs with equal dates. The interval widens from 69–85% to 65–95% at most.
+- **There are signs that the share rose during the outbreak**, but they depend on the cut: p = 0.008 at the median day, 0.74 a day later, and 0.08 allowing for the choice. A change would account for the prediction that failed on real dates. This plan had left changes over time out of scope, and `Pairs` still does.
+- **Clustering can be approximated after all**, by grouping pairs with equal dates. The interval widens from 69–85% to 65–95%, and that is probably still too narrow with 17 groups.
+
+### Review after building
+
+An independent review found no error in the model, the likelihood or the fits. It did find that the first version of the study called the change significant from one cut, that a strict tolerance hid how much late tracing could conceal, and that tests did not protect the statistics of the study. All three were corrected.
 
 ## Testing strategy
 

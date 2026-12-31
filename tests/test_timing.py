@@ -114,6 +114,13 @@ def test_shared_events_leave_averages_alone_and_make_them_vary_more():
     assert large / small == pytest.approx(3, rel=0.2)
 
 
+def test_pairs_from_one_event_share_every_error_but_the_incubation():
+    cell = PairCell(pairs(3, together=3), Dates(recall=3))
+    draws = [cell.draw(rng.stream(3, number, "draw")) for number in range(40)]
+    assert all(np.count_nonzero(records.sum((1, 2))) == 1 for records in draws)
+    assert any(np.count_nonzero(records.sum((0, 1))) > 1 for records in draws)
+
+
 def test_pair_records_collect_equal_dates():
     found = PairRecords.create([-1, 0, -1], [2, 0, 2], [4, 5, 4])
     assert [column.tolist() for column in found] == [[-1, 0], [2, 0], [4, 5], [2, 1]]
