@@ -88,6 +88,14 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **`SameGroupShare` gives no error by default.** Contacts in a network can depend on each other, and one table of counts does not show how much. `standardized` still gives the usual error, for comparison.
 
+**Only pairs with an infected person are drawn.** Pairs in a `Network` do not affect each other. When someone is infected, the day on which they would first infect each other person therefore has an exact distribution, and one draw from it replaces every contact between the two. Everyone is infected on the earliest of these days. The tests compare this with a loop over every contact. It would be wrong for a network with limits on contacts, or with shared events.
+
+**A typical case cannot infect the person who infected it.** Early growth comes from the largest eigenvalue of infections between kinds of people, counted over pairs of infector and case and not over people. A version that counted people gave 1.78 infections per case where people meet the same four others every day. The right number is 1.35 there. In a large crowd the two agree, which hid the mistake until lasting pairs were tried.
+
+**`recorded` leaves out people running out.** For an `EpidemicCell` it is what an outbreak with endless people would show. So the gap from the truth is due to reporting, and the rest of the bias comes from the population and from chance.
+
+**Days until a share is infected are not an estimand.** They differ between outbreaks of one world, and an average curve reaches a share on another day than outbreaks do on average. `days_to_reach` therefore describes one draw.
+
 ## Assumptions and omissions
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
@@ -96,6 +104,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 - `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - `Rate` treats its population as known and right.
+- `Epidemic` lets everyone develop symptoms, keeps chances the same on every day, and has no overlap between circles of contacts. `early` is exact only without such overlap.
+- `GrowthFit` takes days as independent. Its intervals are too narrow in an outbreak, and the coverage column shows by how much.
 - `Outbreak` has no time, no immunity, and no limit on contacts except `most` for each setting. Tracing one link does not depend on others.
 - `Pairs` takes the time of infection and the incubation period as independent, and the same throughout an outbreak. Infectors who never have symptoms have no place in it. Generation times are left out, because they need the infector's own time of infection.
 - `Dates` errs in the infector's day of symptoms only. Any day in a window is equally likely before a method weighs it.

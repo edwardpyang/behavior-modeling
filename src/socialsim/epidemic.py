@@ -7,7 +7,6 @@ from typing import NamedTuple
 import numpy as np
 from scipy import stats
 from scipy.optimize import root_scalar
-from scipy.sparse.linalg import eigsh
 
 from socialsim.arrays import Array, Generator
 from socialsim.network import Network
@@ -18,7 +17,7 @@ LOST = 1e-9  # Largest part of a course that may be left out.
 MAX_COURSE = 200  # Days.
 MAX_KINDS = 2_000  # Kinds of people who differ in group or activity.
 TABLE = 2_000_000  # Largest table of chances to keep between cases.
-DENSE = 200  # Kinds up to which every eigenvalue is found.
+ROUNDS, SETTLED = 20_000, 1e-10  # For the make-up of cases during early growth.
 
 
 class Kinds(NamedTuple):
@@ -168,23 +167,22 @@ class Epidemic:
         one, _, count = self._people
         if count.size**2 * self._courses.risk.size > TABLE:
             return None
-        return np.stack([self._reach(person, np.arange(len(self._courses.weight))) for person in one])
-
-    def _reach(self, person: int, course: Array) -> Array:
-        """Return the chance that a person has first infected one of each kind by each day, [courses, kinds, A]."""
-        one = self._people[0]
-        chance = self.network.chance(np.full(one.size, person), one)
-        reach: Array = first_infection(chance, self.network.persistence, self._courses.risk[course]).cumsum(2)
-        return reach
+        left, right = np.indices((count.size, count.size))
+        chance = self.network.chance(one[left], one[right])
+        return np.stack([first_infection(row, self.network.persistence, self._courses.risk).cumsum(2) for row in chance])
 
     def _infections(self, person: int, course: int, generator: Generator) -> tuple[Array, Array]:
         """Draw whom a case would infect if nobody else did, and after how many days."""
         _, kind, count = self._people
         if self._table is None:
-            reach = self._reach(person, np.array([course]))[0]
-            luck = generator.random(kind.size)
-            others = np.flatnonzero(luck < reach[kind, -1])
-            return others, 1 + (luck[others, None] >= reach[kind[others]]).sum(1)
+            one = self._people[0]
+            chance = self.network.chance(np.full(one.size, person), one)
+            # Many kinds can share a chance, as when most people never meet.
+            values, place = np.unique(chance, return_inverse=True)
+            reach = first_infection(values, self.network.persistence, self._courses.risk[[course]])[0].cumsum(1)
+            place, luck = place[kind], generator.random(kind.size)
+            others = np.flatnonzero(luck < reach[place, -1])
+            return others, 1 + (luck[others, None] >= reach[place[others]]).sum(1)
         # With few kinds, draw how many of each kind and then who, which costs little however many people there are.
         reach = self._table[kind[person], course]
         found = [np.zeros((2, 0), int)]
@@ -221,8 +219,12 @@ class Epidemic:
         """Return how many people a typical case infects before and after the day of symptoms starts, by day, [2, A].
 
         Days count from the case's own infection, starting on the day after it. A typical case is one infected during
-        early growth, when almost everyone can still be infected. That is not a person chosen at random: active people
-        are infected more often. This is exact for a population so large that nobody meets two infected people.
+        early growth, when almost everyone can still be infected. That is not a person chosen at random. Active people are
+        infected more often, and a typical case cannot infect the person who infected it, which matters if they meet every
+        day. The very first cases have no such person and can infect a little more.
+
+        This is exact if the people whom a case meets have not met other cases. That holds in a large population unless
+        circles of contacts overlap.
         """
         return self._early
 
@@ -242,29 +244,43 @@ class Epidemic:
         before = days < symptoms[:, None]
         by_day = np.stack([np.einsum("c,ca,cpa->ap", weight, part, found) for part in (before, ~before)])
         terms = np.linalg.solve(np.polynomial.chebyshev.chebvander(node, degree), by_day.reshape(-1, degree + 1).T).T
-        root = np.sqrt(count)
+        # People of each kind whom a person could meet, without that person.
+        others = count - np.eye(count.size)
 
-        def mixing(growth: float) -> tuple[float, Array]:
-            """Return the largest eigenvalue of discounted infections between kinds, and who the new cases are."""
+        def exposed(cases: Array) -> Array:
+            """Return pairs of a case and someone it could infect, by kind, from cases by kind of infector and own kind."""
+            pairs: Array = cases.sum(0)[:, None] * others - cases.T
+            return pairs
+
+        def grow(growth: float, cases: Array) -> tuple[float, Array]:
+            """Return the factor by which discounted cases multiply, and their make-up, by repeated multiplication."""
             discount = np.tile(np.exp(-growth * days), 2)
             rate = np.clip(np.polynomial.chebyshev.chebval(2 * chance - 1, discount @ terms), 0, None)
-            # A person cannot infect themselves. In this form the matrix is symmetric.
-            matrix = rate * np.outer(root, root) - np.diag(rate.diagonal())
-            values, vectors = np.linalg.eigh(matrix) if count.size <= DENSE else eigsh(matrix, 1, which="LA")
-            return float(values[-1]), np.abs(vectors[:, -1]) * root
+            factor = 0.0
+            for _ in range(ROUNDS):
+                new = rate * exposed(cases)
+                last, factor = factor, float(new.sum())
+                if not factor > 0:
+                    return 0.0, cases
+                # Keeping half of the old make-up stops cases from swinging between two kinds.
+                mixed = (new / factor + cases) / 2
+                moved, cases = float(np.abs(mixed - cases).sum()), mixed / mixed.sum()
+                if moved < SETTLED and abs(factor - last) < SETTLED * factor:
+                    return factor, cases
+            raise ValueError("early growth did not settle; some small group may spread the infection as fast as everyone else")
 
-        total = mixing(0)[0]
+        total, cases = grow(0, others * count[:, None] / (others * count[:, None]).sum())
         if not total > 0:
             return np.zeros((2, degree))
         edge = float(np.log(total))
         ends = min(edge, 0) - 1e-6, max(edge, 0) + 1e-6
-        cases = mixing(root_scalar(lambda rate: mixing(rate)[0] - 1, bracket=ends, xtol=1e-12).root)[1]
-        cases = cases / cases.sum()
-        # Add up each polynomial over pairs of kinds, one Chebyshev term at a time.
+        growth = root_scalar(lambda rate: grow(rate, cases)[0] - 1, bracket=ends, xtol=1e-10).root
+        pairs = exposed(grow(growth, cases)[1])
+        # Add up each polynomial over all pairs, one Chebyshev term at a time.
         place = 2 * chance - 1
         past, now, sums = np.ones_like(place), place, []
         for _ in range(degree + 1):
-            sums.append(cases @ past @ count - cases @ past.diagonal())
+            sums.append((past * pairs).sum())
             past, now = now, 2 * place * now - past
         typical: Array = np.clip(terms @ np.array(sums), 0, None).reshape(2, degree)
         return typical

@@ -1,6 +1,6 @@
 # Spread: an infection moving through a population
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 3 are built. The study and documentation remain.
+**Status:** ✅ Completed (2026-12-31). All five milestones are built. What changed and what was found is under "What changed while building".
 
 _Original status: 📋 Not started (2026-12-31). Reviewed twice._ The figures below come from scratch simulations of made-up people. Builds on `Network` from [contact networks](contact-networks-plan.md).
 
@@ -147,8 +147,8 @@ Each milestone ends with `make check` and an update of the status above.
 | 1 ✅ | One pair, and whole epidemics    | Draws match a separate simulation that draws every contact on every day, for all settings alone and together |
 | 2 ✅ | Early growth                     | It matches closed forms, and simulations in a population large enough not to run out                         |
 | 3 ✅ | Reports, the cell and estimators | Average reports match `recorded` before people run out; every rate above is reproduced in pattern            |
-| 4    | The study                        | It answers the four questions below with ranges, and every table says what was held equal                    |
-| 5    | Documentation                    | README example runs; design notes, limits and invariants are written; earlier results are identical          |
+| 4 ✅ | The study                        | It answers the four questions below with ranges, and every table says what was held equal                    |
+| 5 ✅ | Documentation                    | README example runs; design notes, limits and invariants are written; earlier results are identical          |
 
 Milestones 1 and 2 already answer "how long does it take". They can be released alone if the rest is delayed.
 
@@ -160,6 +160,17 @@ Milestones 1 and 2 already answer "how long does it take". They can be released 
 1. **What do reports say about growth?** The table above, with coverage of the usual interval.
 
 Use the incubation period and timing fitted to published pairs from Guangdong in [the timing study](../../research/presymptomatic/README.md), with its source. Contacts, risk, reporting and population are made up. Say so beside every table, and vary each of them, because the answer depends on all four.
+
+### What changed while building
+
+- **The first formula for early growth was wrong for lasting pairs.** It counted infections between people, and so let a case infect the person who infected it. With the same four contacts every day it gave 1.78 infections per case. The study showed the contradiction: those outbreaks were smaller, not larger. The formula now counts over pairs of infector and case, gives 1.35, and is tested against simulated lasting pairs. The figures for scattered contacts did not change.
+- **People are drawn by kind where there are few kinds**, so 200,000 people take under a second. The first version took minutes.
+- **`Network.chance` is public.** The epidemic needs the chance of a contact between two given people, and the formula stays in one place.
+- **`EarlyInfections` has no default estimator.** Any default would hide an assumption about the time between infections.
+- **The study compares 400 people** where pairs differ, and 2,000 elsewhere, to keep the cost down.
+- **Preprint.** At equal growth, meeting the same people gave slightly smaller epidemics here, not larger ones.
+
+12 deliberate mistakes were made one at a time. The tests caught 11. The one that survived kept the first infector found instead of the earliest, and a crowded setting was added that catches it.
 
 ## Testing strategy
 

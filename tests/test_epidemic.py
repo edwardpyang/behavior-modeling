@@ -86,6 +86,7 @@ SETTINGS = {
     "persistence": Epidemic(network(persistence=0.8), COURSE, 2),
     "activity": Epidemic(network(activity=WORLD.gamma(1, 1, 40)), COURSE, 2),
     "isolation": Epidemic(network(), replace(COURSE, isolated=0.7, isolation_delay=1), 2),
+    "many could infect one person": Epidemic(network(12, 60, [[1.0]]), replace(COURSE, risk=0.1), 6),
     "all": Epidemic(network(persistence=0.8, activity=WORLD.gamma(1, 1, 40)), replace(COURSE, isolated=0.7, isolation_delay=-1), 3),
 }
 
@@ -103,7 +104,7 @@ def test_epidemics_match_a_loop_over_every_contact(name):
     error = ((ours.var(0) + theirs.var(0)) / repetitions) ** 0.5
     assert np.all(np.abs(ours.mean(0) - theirs.mean(0)) < 4 * error)
     assert stats.ks_2samp(ours[:, -1], theirs[:, -1]).pvalue > 1e-3
-    assert 6 < ours[:, -1].mean() < 36
+    assert 6 < ours[:, -1].mean() < 0.95 * epidemic.network.group.size or name.startswith("many")
 
 
 def reed_frost(people, chance):
@@ -147,13 +148,43 @@ def test_early_with_many_people_and_new_contacts_is_contacts_times_risk():
     assert early.sum(0) == pytest.approx(5 * expected_risk(COURSE)[: early.shape[1]], rel=1e-3, abs=1e-9)
 
 
-def test_early_with_the_same_contacts_for_good():
-    # Two people who always meet: the case infects the other unless every day fails.
-    course = replace(COURSE, incubation_mean=6, incubation_shape=1e4)
-    early = Epidemic(network(2, 1, [[1.0]]), course).early()
-    start, chance = np.arange(len(course.incubation())), course.incubation()
-    spared = [np.prod(1 - course.risk * np.exp(-(((np.arange(1, 80) - lag - course.peak) / course.sd) ** 2) / 2)) for lag in start]
-    assert early.sum() == pytest.approx(1 - chance @ spared)
+def always_met(course):
+    """Chance of infecting someone whom one meets every day, by hand."""
+    chance = course.incubation()
+    since = np.arange(1, 80) - np.arange(len(chance))[:, None]
+    return 1 - chance @ np.prod(1 - course.risk * np.exp(-(((since - course.peak) / course.sd) ** 2) / 2), 1)
+
+
+@pytest.mark.parametrize("people", [2, 3, 6])
+def test_early_with_the_same_contacts_for_good(people):
+    """Everyone meets everyone daily. A typical case cannot infect itself or the person who infected it."""
+    early = Epidemic(network(people, 1, [[1.0]]), COURSE).early()
+    assert early.sum() == pytest.approx((people - 2) * always_met(COURSE))
+
+
+def lasting(people, friends, generator):
+    """People who meet the same others every day, and nobody else. Each has this many friends."""
+    met = np.zeros((people, people))
+    for step in range(1, friends // 2 + 1):
+        # Rings in random order, so that friends of friends are rarely friends.
+        order = generator.permutation(people)
+        met[order, np.roll(order, step)] = met[np.roll(order, step), order] = 1
+    return Network(tuple(map(str, range(people))), np.arange(people), np.ones((70, people), bool), met)
+
+
+def test_early_with_friends_who_are_met_every_day():
+    """Four friends each: the first case can infect four people, and every later one only three."""
+    course = replace(COURSE, risk=0.12)
+    epidemic = Epidemic(lasting(800, 4, np.random.default_rng(1)), course)
+    assert epidemic.early().sum() == pytest.approx(3 * always_met(course), rel=0.01)
+    infects = []
+    for number in range(200):
+        drawn = epidemic.draw(rng.stream(8, number, "draw"))
+        # Follow people infected by the first case. Few have been infected by then.
+        second = np.flatnonzero((drawn.infected > 0) & (drawn.infector == np.flatnonzero(drawn.infected == 0)[0]))
+        infects += [np.count_nonzero(drawn.infector == person) for person in second]
+    assert np.mean(infects) == pytest.approx(3 * always_met(course), abs=4 * np.std(infects) / len(infects) ** 0.5)
+    assert np.std(infects) / len(infects) ** 0.5 < 0.08
 
 
 def test_early_mixes_groups_by_who_is_infected():
