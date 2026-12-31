@@ -14,7 +14,9 @@ from socialsim.world import Groups
 
 PAIR_DAYS = "pairs by day"
 TAIL = 1e-11  # Chance beyond either end of the days that are followed.
-WITHIN_DAY = 16  # Nodes for the time of day at which infection happens.
+# Times of day at which infection can happen, and their weights. Fits use them often, so work them out once.
+_NODE, _WEIGHT = np.polynomial.legendre.leggauss(16)
+TIME_OF_DAY, TIME_WEIGHT = (_NODE + 1) / 2, _WEIGHT / 2
 HEAP_REACH = 2  # Infections at most this many days from the day of symptoms can be written down as that day.
 MAX_DAYS = 400
 
@@ -62,11 +64,9 @@ def day_chances(before: Curve, incubation: Curve, days: Array, lags: int) -> Arr
     began. ``incubation(t)`` is the chance that symptoms follow within ``t`` days. The infector's symptoms are
     equally likely to begin at any time of day 0, so one day before that moment can still be day 0.
     """
-    node, weight = np.polynomial.legendre.leggauss(WITHIN_DAY)
-    time = (node + 1) / 2
-    infected = before(days[:, None] + time) - before(days[:, None] + time - 1)
-    passed = incubation(np.arange(lags + 1)[:, None] - time)
-    chance: Array = (infected * weight / 2) @ np.diff(passed, axis=0).T
+    infected = before(days[:, None] + TIME_OF_DAY) - before(days[:, None] + TIME_OF_DAY - 1)
+    passed = incubation(np.arange(lags + 1)[:, None] - TIME_OF_DAY)
+    chance: Array = (infected * TIME_WEIGHT) @ np.diff(passed, axis=0).T
     return chance
 
 

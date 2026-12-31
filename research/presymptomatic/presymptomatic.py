@@ -68,6 +68,7 @@ ERRORS = {
 }
 LEAST = 20  # Pairs on each side of a cut between early and late ones.
 TREND_SHUFFLES = 10_000
+STARTS = ((0, 0), (-1.5, 0), (-3, 0.2))  # Mean and log sd from which to search, relative to the fit.
 EXACT, CLOSE = 0.05, 1.0  # Standard errors by which a world may miss a fit, to give it exactly or nearly.
 STAGES = (10, 12, 14, 17)  # Days after the first infector fell ill at which to look again.
 
@@ -273,7 +274,7 @@ def truth_behind(found: Pairs, spread: Array, dates: Dates) -> Behind:
 
     searches = []
     # Start again further from the fit only if the first search does not reach it.
-    for move in ((0, 0), (-1.5, 0), (-3, 0.2)):
+    for move in STARTS:
         searches.append(least_squares(miss, target + [*move, 0, 0], diff_step=1e-3, max_nfev=15))
         if np.abs(searches[-1].fun).max() < EXACT:
             break

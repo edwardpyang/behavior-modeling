@@ -7,6 +7,7 @@ from typing import Any, ClassVar, NamedTuple, Protocol
 import numpy as np
 from scipy import stats
 from scipy.optimize import minimize
+from scipy.special import gammainc
 
 from socialsim.arrays import Array
 from socialsim.estimate import Scale
@@ -79,7 +80,8 @@ class FreeProfile(NamedTuple):
 
 def _incubation(mean: float, shape: float) -> Callable[[Array], Array]:
     def passed(time: Array) -> Array:
-        chance: Array = stats.gamma.cdf(time, shape, scale=mean / shape)
+        # The gamma distribution, without the checks that make SciPy's own slow to call many times.
+        chance: Array = gammainc(shape, np.maximum(time, 0) * shape / mean)
         return chance
 
     return passed

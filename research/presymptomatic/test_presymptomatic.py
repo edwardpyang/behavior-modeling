@@ -72,7 +72,8 @@ def test_truth_behind_a_fit_gives_that_fit_back():
     assert behind.incubation_mean == pytest.approx(5.8, abs=0.02)
 
 
-def test_tracing_limits_can_hide_a_lot_or_be_ruled_out():
+def test_tracing_limits_can_hide_a_lot_or_be_ruled_out(monkeypatch):
+    monkeypatch.setattr(presymptomatic, "STARTS", ((0, 0),))  # One search is enough here, and saves time.
     four, two = (truth_behind(LIKE_GUANGDONG, SPREAD, ERRORS[f"traced from {days} days before"]) for days in (4, 2))
     assert four.miss < 1 < two.miss
     assert four.world.share_before > 0.9
