@@ -28,7 +28,8 @@ class Reports:
     ``share``: chance that a case is reported, for all days or by day of report, [D].
     ``dated``: whether a case counts on the day of its report or on the day of its symptoms.
     ``until``: the records are read at the end of the day on which this many cases have been reported. Later reports are
-    not in them, so the last days by day of symptoms are incomplete. Default: at the end.
+    not in them, so the last days by day of symptoms are incomplete. Default: at the
+    end, as for an outbreak that never has so many.
     """
 
     share: ArrayLike = 1.0
@@ -75,7 +76,8 @@ class EpidemicCell:
 
     ``recorded`` gives the expected counts of an outbreak that starts with typical cases and **never runs out of people**.
     What differs between it and the truth is therefore due to reporting alone. Estimates from draws can differ further,
-    because people run out, because outbreaks vary, and because those that die out give no estimate.
+    because people run out, because outbreaks vary, and because those that die out give no estimate. If people differ,
+    counts also differ because the first cases are drawn from everyone and typical cases are more active.
     """
 
     epidemic: Epidemic

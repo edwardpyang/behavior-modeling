@@ -6,18 +6,20 @@ import pytest
 import spread
 from spread import (
     COURSE,
-    FRIEND_CHANCE,
     PEOPLE,
     crowd,
+    equal_friends,
     how_long,
     isolating,
     lasting_pairs,
     main,
+    per_case,
+    random_friends,
     repeating,
     report_cells,
     report_experiments,
-    same_growth,
     simulate,
+    with_risk,
 )
 
 from socialsim import Epidemic, days_to_reach
@@ -27,50 +29,82 @@ from socialsim.rng import stream
 
 @pytest.fixture(scope="module")
 def pairs():
-    return repeating()
+    return repeating(sets=1)
+
+
+def test_equal_friends_are_equal_and_otherwise_random():
+    one, other = (equal_friends(200, 6, np.random.default_rng(seed)) for seed in (1, 2))
+    for known in (one, other):
+        assert np.all(known.sum(1) == 6)
+        assert np.array_equal(known, known.T)
+        assert not known.diagonal().any()
+        # Friends of friends are friends no more often than by chance: about 6 * 5 / 2 * 5 / 199 triangles each.
+        links = known.astype(int)
+        assert np.trace(links @ links @ links) / 200 / 2 < 1.2
+    assert (one & other).sum() / 200 < 1
+    for friends in (5, 0, 200):
+        with pytest.raises(ValueError, match="friends"):
+            equal_friends(200, friends, np.random.default_rng(1))
+
+
+def test_random_friends_are_uneven():
+    count = random_friends(2000, 4, np.random.default_rng(1)).sum(1)
+    assert count.mean() == pytest.approx(4, abs=0.2)
+    assert count.var() == pytest.approx(4, rel=0.15)
 
 
 def test_lasting_pairs_keep_expected_contacts():
-    network = lasting_pairs(300, 10, 15, FRIEND_CHANCE, np.random.default_rng(1))
-    chance = network.probability
-    known = chance == FRIEND_CHANCE
-    assert known.sum(1).mean() == pytest.approx(15, abs=0.7)
-    assert chance.sum(1).mean() == pytest.approx(10, abs=0.4)
-    assert np.all(chance.diagonal() == 0)
+    known = equal_friends(300, 6, np.random.default_rng(1))
+    network = lasting_pairs(known, 4, 0.5)
+    assert network.probability.sum(1) == pytest.approx(4)
+    assert np.all(network.probability[known] == 0.5)
     with pytest.raises(ValueError, match="friends"):
-        lasting_pairs(300, 5, 15, FRIEND_CHANCE, np.random.default_rng(1))
+        lasting_pairs(known, 2, 0.5)
 
 
 def test_comparisons_hold_equal_what_their_names_say(pairs):
     for contacts in (10, 4):
-        base = pairs[f"{contacts} a day, equal risk, new contacts"]
+        (base,) = pairs[f"{contacts} a day, equal risk, new contacts"]
         rate = early_growth(base.early())
-        for name, epidemic in pairs.items():
+        for name, versions in pairs.items():
             if not name.startswith(f"{contacts} a day"):
                 continue
-            met = epidemic.network.probability.sum(1).mean() if len(epidemic.network.groups) > 1 else contacts
-            assert met == pytest.approx(contacts, rel=0.05)
-            if "equal risk" in name:
-                assert epidemic.course == base.course
-            else:
-                assert early_growth(epidemic.early()) == pytest.approx(rate, abs=1e-4)
+            for epidemic in versions:
+                met = epidemic.network.probability.sum(1) if len(epidemic.network.groups) > 1 else np.array([contacts])
+                assert met.mean() == pytest.approx(contacts, rel=0.05)
+                # Only the setting that says so gives some people more contacts than others.
+                assert (met.std() > 0.5) == ("uneven" in name)
+                if "equal risk" in name:
+                    assert epidemic.course == base.course
+                else:
+                    assert early_growth(epidemic.early()) == pytest.approx(rate, abs=1e-4)
 
 
 def test_meeting_the_same_people_lowers_infections_per_case(pairs):
+    def infects(contacts, kind):
+        return pairs[f"{contacts} a day, equal risk, {kind}"][0].early().sum()
+
     for contacts in (10, 4):
-        kinds = ("new contacts", "repeat yesterday", "the same people daily")
-        new, repeated, daily = (pairs[f"{contacts} a day, equal risk, {kind}"].early().sum() for kind in kinds)
-        assert new > repeated > daily
-    drop = [
-        pairs[f"{contacts} a day, equal risk, {kind}"].early().sum() for contacts in (10, 4) for kind in ("new contacts", "the same people daily")
-    ]
-    assert drop[2] - drop[3] > 1.5 * (drop[0] - drop[1])
+        kinds = ("new contacts", "repeat yesterday", "regulars on half of days", "the same people daily")
+        values = [infects(contacts, kind) for kind in kinds]
+        assert values == sorted(values, reverse=True)
+        # Uneven numbers of friends hide part of the loss.
+        assert infects(contacts, "the same daily, uneven") > infects(contacts, "the same people daily") + 0.1
+    assert infects(4, "the same people daily") < infects(10, "the same people daily") - 0.2
 
 
-def test_same_growth_finds_the_risk():
+def test_with_risk_finds_the_risk():
     base = Epidemic(crowd(), COURSE)
-    changed = same_growth(replace(base, course=replace(COURSE, risk=0.1)), early_growth(base.early()))
-    assert changed.course.risk == pytest.approx(COURSE.risk, rel=1e-3)
+    start = replace(base, course=replace(COURSE, risk=0.1))
+    for goal in (early_growth, per_case):
+        assert with_risk(start, goal, goal(base.early())).course.risk == pytest.approx(COURSE.risk, rel=1e-3)
+
+
+def test_peaks_are_compared_at_equal_infections_per_case():
+    cells = how_long()
+    for peak in ("-3", "+0"):
+        assert cells[f"10 first, peak {peak}, equal infections per case"].early().sum() == pytest.approx(cells["10 first"].early().sum(), abs=1e-3)
+        assert cells[f"10 first, peak {peak}, equal risk"].course.risk == COURSE.risk
 
 
 def test_isolation_moves_infections_before_symptoms():
@@ -92,6 +126,20 @@ def test_summary_of_epidemics_by_hand():
     assert found.days[0] == pytest.approx(np.nanpercentile(days, [50, 2.5, 97.5]))
     assert found.doubling == pytest.approx(np.log(2) / found.rate)
     assert simulate(epidemic, "test", 40, 5, workers=2) == found
+
+
+def test_sets_of_friendships_are_taken_in_turn():
+    small, large = (Epidemic(crowd(100, contacts, days=100), COURSE, 5) for contacts in (3.0, 40.0))
+    found = simulate([small, large], "test", 40, 5)
+
+    def reached(version, number):
+        return (version.draw(stream(5, number, "epidemic", "test")).infected >= 0).mean()
+
+    expected = [np.mean([reached(version, number) for number in range(start, 40, 2)]) for start, version in enumerate((small, large))]
+    assert found.infected_all == pytest.approx(np.mean(expected))
+    assert found.sets[0] == [small.early().sum(), large.early().sum()]
+    assert found.sets[1][1] == pytest.approx(expected[1])
+    assert found.infected > found.infected_all
 
 
 def test_more_first_cases_are_faster_and_fail_less():

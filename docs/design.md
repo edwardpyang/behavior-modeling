@@ -90,7 +90,7 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Only pairs with an infected person are drawn.** Pairs in a `Network` do not affect each other. When someone is infected, the day on which they would first infect each other person therefore has an exact distribution, and one draw from it replaces every contact between the two. Everyone is infected on the earliest of these days. The tests compare this with a loop over every contact. It would be wrong for a network with limits on contacts, or with shared events.
 
-**A typical case cannot infect the person who infected it.** Early growth comes from the largest eigenvalue of infections between kinds of people, counted over pairs of infector and case and not over people. A version that counted people gave 1.78 infections per case where people meet the same four others every day. The right number is 1.35 there. In a large crowd the two agree, which hid the mistake until lasting pairs were tried.
+**A typical case cannot infect the person who infected it.** Early growth comes from the largest eigenvalue of infections between kinds of people, counted over pairs of infector and case and not over people. A version that counted people gave 1.78 infections per case in one network where people meet the same others every day, four on average. The right number is 1.35 there, and 1.02 if everyone meets exactly four. In a large crowd the two versions agree, which hid the mistake until lasting pairs were tried.
 
 **`recorded` leaves out people running out.** For an `EpidemicCell` it is what an outbreak with endless people would show. So the gap from the truth is due to reporting, and the rest of the bias comes from the population and from chance.
 

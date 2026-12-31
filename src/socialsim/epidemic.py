@@ -1,5 +1,6 @@
 """An infection that moves through a population day by day, along contacts that can repeat."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from typing import NamedTuple
@@ -107,6 +108,19 @@ def first_infection(chance: Array, persistence: float, risk: Array) -> Array:
         # Once infected, a person cannot be infected again.
         met = met - found[..., day]
     return found
+
+
+def growth_rate(cases: Callable[[float], float], total: float, precision: float) -> float:
+    """Return the daily rate at which ``cases(rate)``, the discounted infections per case, is 1. ``total`` is ``cases(0)``."""
+    # Nobody infects on the day of their own infection, so the rate lies between 0 and the logarithm of the total.
+    edge = float(np.log(total))
+    end = max(edge, 0.0) + 1e-6
+    if edge < 0:
+        # Go down in steps, because discounting by the full edge could overflow.
+        end = -0.01
+        while cases(end) < 1:
+            end *= 2
+    return float(root_scalar(lambda rate: cases(rate) - 1, bracket=sorted((-1e-6 if edge >= 0 else 0.0, end)), xtol=precision).root)
 
 
 class EpidemicDraw(NamedTuple):
@@ -223,8 +237,9 @@ class Epidemic:
         infected more often, and a typical case cannot infect the person who infected it, which matters if they meet every
         day. The very first cases have no such person and can infect a little more.
 
-        This is exact if the people whom a case meets have not met other cases. That holds in a large population unless
-        circles of contacts overlap.
+        This is exact if the people whom a case meets have not met other cases. That holds if every group is large and
+        circles of contacts do not overlap. A small group that meets nobody else, but meets often, can set the answer
+        although it would soon run out of people.
         """
         return self._early
 
@@ -267,14 +282,13 @@ class Epidemic:
                 moved, cases = float(np.abs(mixed - cases).sum()), mixed / mixed.sum()
                 if moved < SETTLED and abs(factor - last) < SETTLED * factor:
                     return factor, cases
-            raise ValueError("early growth did not settle; some small group may spread the infection as fast as everyone else")
+            raise ValueError("early growth did not settle; groups that hardly meet may spread the infection equally fast, so ask about each alone")
 
-        total, cases = grow(0, others * count[:, None] / (others * count[:, None]).sum())
+        start = others * count[:, None]
+        total, cases = grow(0, start / start.sum()) if start.any() else (0.0, start)
         if not total > 0:
             return np.zeros((2, degree))
-        edge = float(np.log(total))
-        ends = min(edge, 0) - 1e-6, max(edge, 0) + 1e-6
-        growth = root_scalar(lambda rate: grow(rate, cases)[0] - 1, bracket=ends, xtol=1e-10).root
+        growth = growth_rate(lambda rate: grow(rate, cases)[0], total, 1e-10)
         pairs = exposed(grow(growth, cases)[1])
         # Add up each polynomial over all pairs, one Chebyshev term at a time.
         place = 2 * chance - 1

@@ -22,6 +22,14 @@ def test_growth_fit_matches_statsmodels(seed):
     assert found.p == pytest.approx(model.pvalues[1], rel=1e-4)
 
 
+def test_counts_that_vary_too_little_do_not_shrink_the_error():
+    days = np.arange(21)
+    counts = np.rint(5 * np.exp(0.1 * days))
+    model = sm.GLM(counts, sm.add_constant(days), family=sm.families.Poisson()).fit()
+    assert model.pearson_chi2 < model.df_resid
+    assert GrowthFit(start=1)(counts).se == pytest.approx(model.bse[1], rel=1e-5)
+
+
 def test_growth_fit_reads_exact_growth():
     counts = 3 * np.exp(0.12 * np.arange(30))
     found = GrowthFit()(counts)

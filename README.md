@@ -251,7 +251,7 @@ Both use the same observation kernel and give the same expected counts.
 
 ### How long does an infection take to spread?
 
-[research/spread](research/spread/README.md) uses a made-up town with infection timing from the study below. When one person starts it, four in ten outbreaks die out, and the rest take 28 to 77 days to reach 10% of 2,000 people. Meeting the same people slows it down, through early growth and hardly otherwise.
+[research/spread](research/spread/README.md) uses a made-up town with infection timing from the study below. When one person starts it, four in ten outbreaks die out, and 95% of the rest take 28 to 77 days to reach 10% of 2,000 people. If people meet the same four others every day, it nearly stops at equal risk per contact, and goes further and faster at equal early growth.
 
 ### Did most infections happen before symptoms?
 

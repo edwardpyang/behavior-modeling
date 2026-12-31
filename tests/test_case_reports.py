@@ -64,7 +64,22 @@ def test_counts_of_a_few_cases_by_hand():
     assert show(until=4)[:4] == [0, 3, 0, 5]
     assert np.isnan(show(until=4)[4])
     assert show(until=4, dated=Dated.SYMPTOMS)[:4] == [2, 5, 0, 1]
+    # The third report comes in on day 1, together with two others.
+    assert show(until=3)[:2] == [0, 3]
+    assert np.isnan(show(until=3)[2:]).all()
     assert show(until=100) == show()
+
+
+@pytest.mark.parametrize("dated", Dated)
+def test_the_share_is_that_on_the_day_of_report(dated):
+    """Reports come three days after symptoms, and none before day 20."""
+    cell = EpidemicCell(LARGE, Reports(np.arange(DAYS) >= 20, (0, 0, 0, 1), dated))
+    first = 20 if dated is Dated.REPORT else 17
+    last = DAYS if dated is Dated.REPORT else DAYS - 3
+    for counts in (cell.recorded(), cell.draw(rng.stream(1, 0, "draw"))):
+        assert np.all(counts[:first] == 0)
+        assert np.all(counts[first:last] > 0)
+        assert np.all(counts[last:] == 0)
 
 
 def test_a_constant_share_changes_no_growth():

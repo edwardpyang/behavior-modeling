@@ -6,10 +6,10 @@ from typing import ClassVar
 
 import numpy as np
 from scipy import stats
-from scipy.optimize import root_scalar
 
 from socialsim.arrays import Array
 from socialsim.case_reports import CASE_DAYS
+from socialsim.epidemic import growth_rate
 from socialsim.estimate import Scale
 from socialsim.fraction import Measurement
 from socialsim.world import Groups
@@ -25,9 +25,8 @@ def early_growth(early: Array) -> float:
     infections = early.sum(0)
     if not infections.sum() > 0:
         return np.nan
-    days, edge = np.arange(1, len(infections) + 1), float(np.log(infections.sum()))
-    ends = min(edge, 0) - 1e-6, max(edge, 0) + 1e-6
-    return float(root_scalar(lambda rate: infections @ np.exp(-rate * days) - 1, bracket=ends, xtol=1e-13).root)
+    days = np.arange(1, len(infections) + 1)
+    return growth_rate(lambda rate: float(infections @ np.exp(-rate * days)), float(infections.sum()), 1e-13)
 
 
 @dataclass(frozen=True)

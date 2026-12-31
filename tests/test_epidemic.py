@@ -187,6 +187,48 @@ def test_early_with_friends_who_are_met_every_day():
     assert np.std(infects) / len(infects) ** 0.5 < 0.08
 
 
+def test_early_when_friend_counts_differ():
+    """Each A meets five Bs every day, and each B meets three As. A case can infect four or two people besides its infector."""
+    known = np.zeros((160, 160))
+    for place in range(300):
+        one, other = place // 5, 60 + place % 100
+        known[one, other] = known[other, one] = 1
+    assert set(known[:60].sum(1)) == {5}
+    assert set(known[60:].sum(1)) == {3}
+    network = Network(tuple(map(str, range(160))), np.arange(160), np.ones((1, 160), bool), known)
+    # Cases among A come from B and the other way round. In steady growth there are sqrt(4 / 2) times as many among B.
+    among_b = 2**0.5 / (1 + 2**0.5)
+    assert Epidemic(network, COURSE).early().sum() == pytest.approx((4 * (1 - among_b) + 2 * among_b) * always_met(COURSE), rel=1e-6)
+
+
+def test_early_of_people_who_infect_nobody():
+    assert Epidemic(network(2, 5, [[1.0]]), COURSE).early().sum() == 0
+    assert Epidemic(network(1, 5, [[0.5]]), COURSE).early().sum() == 0
+
+
+def test_early_with_very_little_risk():
+    course = replace(COURSE, incubation_mean=12, risk=1e-6)
+    early = Epidemic(crowd(500, 5), course).early()
+    assert early.sum() == pytest.approx(5 * expected_risk(course).sum(), rel=0.01)
+
+
+def test_nobody_is_favored_when_several_could_infect_someone_at_once():
+    epidemic = Epidemic(network(12, 60, [[1.0]]), replace(COURSE, risk=0.4), 6)
+    ranks = []
+    for number in range(500):
+        drawn = epidemic.draw(rng.stream(6, number, "draw"))
+        first = np.flatnonzero(drawn.infected == 0)
+        found = drawn.infector[drawn.infected > 0]
+        ranks += np.searchsorted(first, found[np.isin(found, first)]).tolist()
+    assert len(ranks) > 1500
+    assert stats.chisquare(np.bincount(ranks, minlength=6)).pvalue > 1e-3
+
+
+def test_people_are_infected_on_the_last_day_too():
+    epidemic = Epidemic(network(200, 2, [[1.0]]), replace(COURSE, risk=1.0), 20)
+    assert epidemic.draw(rng.stream(1, 0, "draw")).infected.max() == 1
+
+
 def test_early_mixes_groups_by_who_is_infected():
     course = replace(COURSE, risk=0.02)
     epidemic = Epidemic(network(3000, 1, np.array([[0.004, 0.001], [0.001, 0.002]])), course)

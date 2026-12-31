@@ -163,14 +163,18 @@ Use the incubation period and timing fitted to published pairs from Guangdong in
 
 ### What changed while building
 
-- **The first formula for early growth was wrong for lasting pairs.** It counted infections between people, and so let a case infect the person who infected it. With the same four contacts every day it gave 1.78 infections per case. The study showed the contradiction: those outbreaks were smaller, not larger. The formula now counts over pairs of infector and case, gives 1.35, and is tested against simulated lasting pairs. The figures for scattered contacts did not change.
+- **The first formula for early growth was wrong for lasting pairs.** It counted infections between people, and so let a case infect the person who infected it. With the same contacts every day, four on average, it gave 1.78 infections per case. The study showed the contradiction: those outbreaks were smaller, not larger. The formula now counts over pairs of infector and case, gives 1.35, and is tested against simulated lasting pairs. The figures for scattered contacts did not change.
 - **People are drawn by kind where there are few kinds**, so 200,000 people take under a second. The first version took minutes.
 - **`Network.chance` is public.** The epidemic needs the chance of a contact between two given people, and the formula stays in one place.
 - **`EarlyInfections` has no default estimator.** Any default would hide an assumption about the time between infections.
 - **The study compares 400 people** where pairs differ, and 2,000 elsewhere, to keep the cost down.
-- **Preprint.** At equal growth, meeting the same people gave slightly smaller epidemics here, not larger ones.
+- **At equal growth, meeting the same people gives larger epidemics**, as the preprint reports. The scratch result and the first version of the study said slightly smaller, because friendships were drawn at random and some people had many more than others.
 
 12 deliberate mistakes were made one at a time. The tests caught 11. The one that survived kept the first infector found instead of the earliest, and a crowded setting was added that catches it.
+
+### Review after building
+
+An independent review found no error in the model, `early`, the reports or the fits. It found that the first study compared lasting pairs with uneven numbers of friends against a crowd in which everyone was alike, and so changed two things at once. With equal numbers of friends the conclusion turned around. It also found that moving the peak of infectiousness changed infections per case as well, that one random set of friendships was too few, and that seven deliberate mistakes passed the tests. All were corrected, and each of the seven is now caught.
 
 ## Testing strategy
 

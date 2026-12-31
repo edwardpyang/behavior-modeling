@@ -7,7 +7,7 @@ It depends on chance, on who starts it, on how often people meet and on whom the
 ## Reproduce
 
 ```bash
-make study-spread   # up to 25 minutes on two cores
+make study-spread   # about 30 minutes on two cores
 ```
 
 ## How long it takes
@@ -24,32 +24,38 @@ There are 2,000 people with 10 contacts a day on average, unless a row says othe
 | 10 people, 6 contacts a day  |       78 (43 to 165) |          never |               81% |
 | 10 people, 15 contacts a day |        14 (11 to 18) |  24 (21 to 29) |                0% |
 
-- **When one person starts it, luck decides.** Four in ten of these outbreaks die out early. The others take from 4 to 11 weeks to reach 10%.
+- **When one person starts it, luck decides.** Four in ten of these outbreaks die out early. Most of the others take 4 to 11 weeks to reach 10%.
 - **Ten times as many people take about 22 days longer**, and not ten times as long, because cases multiply.
 - **Contacts matter most.** With 15 a day instead of 10, half are infected in half the time. With 6, a typical case infects 0.97 others, so most outbreaks fade.
-- **The timing of infectiousness matters too.** If it peaks 3 days before symptoms or on the day of symptoms, 50% are infected after 77 or 48 days and not 51.
+- **Earlier infectiousness is faster if each case infects as many people.** At 1.62 infections per case, a peak 3 days before symptoms gives half infected after 43 days, and a peak on the day of symptoms after 62.
+- **At equal risk per contact, that is reversed**, because a peak before symptoms often falls before a person can infect anyone. Infections per case are then 1.39 and 1.81. Half are infected after 78 and 48 days, and 43% of the outbreaks with the early peak never get that far.
 
 ## Meeting the same people
 
-There are 400 people, and 5 of them start it. Pairs can meet afresh each day, often repeat what they did yesterday, or be lasting: each person has about 1.5 times as many regulars as daily contacts, and meets each on half of the days. In the last case, people meet the same others every day.
+There are 400 people with 4 contacts a day, and 5 of them start it. Pairs can meet afresh each day, or often repeat what they did yesterday, or last. "Regulars" are 6 people whom each person meets on half of the days. "The same 4 daily" are met every day.
 
-| 4 contacts a day          | Infections per case | Doubling time | Infected in the end | Never reached 50% |
-| ------------------------- | ------------------: | ------------: | ------------------: | ----------------: |
-| New contacts              |                1.61 |      6.7 days |                 65% |                2% |
-| **Equal risk a contact**  |                     |               |                     |                   |
-| Often repeat yesterday    |                1.50 |      7.8 days |                 59% |               10% |
-| Lasting pairs             |                1.51 |      7.7 days |                 60% |                8% |
-| The same people every day |                1.35 |     10.5 days |                 47% |               58% |
-| **Equal early growth**    |                     |               |                     |                   |
-| Often repeat yesterday    |                1.60 |      6.7 days |                 65% |                2% |
-| Lasting pairs             |                1.59 |      6.7 days |                 65% |                2% |
-| The same people every day |                1.56 |      6.7 days |                 63% |                3% |
+| 4 contacts a day             | Infections per case | Doubling time | Infected in the end | Days to 50% | Never reached 50% |
+| ---------------------------- | ------------------: | ------------: | ------------------: | ----------: | ----------------: |
+| New contacts                 |                1.61 |      6.7 days |                 65% |          41 |                2% |
+| **Equal risk a contact**     |                     |               |                     |             |                   |
+| Often repeat yesterday       |                1.50 |      7.8 days |                 59% |          49 |               10% |
+| Regulars on half of the days |                1.38 |     10.0 days |                 57% |          56 |               19% |
+| The same 4 daily             |                1.02 |      219 days |                 26% |          91 |               99% |
+| About 4 daily, more for some |                1.37 |     10.0 days |                 49% |          61 |               50% |
+| **Equal early growth**       |                     |               |                     |             |                   |
+| Often repeat yesterday       |                1.60 |      6.7 days |                 65% |          41 |                2% |
+| Regulars on half of the days |                1.59 |      6.7 days |                 72% |          37 |                0% |
+| The same 4 daily             |                1.53 |      6.7 days |                 87% |          31 |                0% |
+| About 4 daily, more for some |                1.56 |      6.7 days |                 63% |          41 |                3% |
 
-- **At equal risk, meeting the same people slows an infection down.** A second contact with someone who is already infected does nothing.
-- **It matters less when people have many contacts.** With 10 a day, the same people every day give 1.47 infections per case and 57% infected.
-- **Once growth is equal, almost nothing is left of the difference.** All four reach 10% after 14 to 15 days and 50% after 41. So for timing, early growth says nearly everything here, and who meets whom matters through it.
+- **At equal risk, meeting the same people slows an infection down, and can almost stop it.** A second contact with someone who is already infected does nothing, and one of the four infected them in the first place.
+- **At equal early growth, it is the other way round.** The same 4 people daily then give a *larger* and *faster* epidemic: 87% infected and not 65%, and half of all people after 31 days and not 41. Equal growth takes a riskier infection there. So early growth alone does not say how an epidemic goes on.
+- **Uneven numbers of friends hide both effects.** In the last row of each block people have 4 friends on average, and between none and 12. Nothing else differs from the row with exactly 4. This row was the only one in the first version of this page, which therefore said that equal growth leaves almost no difference.
+- **It matters less when people have many contacts.** With 10 a day, the same 10 people daily give 1.35 infections per case and 56% infected at equal risk, and 73% at equal growth.
 
-The share infected in the end is an average over outbreaks that reached 10%, with a simulation error of at most ±0.6 points. A [2025 preprint](https://arxiv.org/abs/2507.10257) finds that frequent contacts give *larger* epidemics at equal growth. Here they give slightly smaller ones, 63% against 65%. The models differ, and this study does not explain the gap.
+So "do people meet the same others?" has no single answer. It depends on what is held equal, and on how evenly friends are spread. A [2025 preprint](https://arxiv.org/abs/2507.10257) also finds larger epidemics from frequent contacts at equal growth. Its model differs, with homes, schools and workplaces.
+
+Infected in the end and days are for outbreaks that reached 10% and 50%. Where pairs last, each row averages 10 random sets of friendships. With equal numbers of friends, the sets agree within about two points. With uneven numbers they range from 45% to 54% at equal risk.
 
 ## Staying home after symptoms
 
@@ -62,6 +68,8 @@ There are 2,000 people, and 10 of them start it.
 | 90%, one day after              |                1.34 |                 47% |                0% |                        79% |
 | 50%, on the day of symptoms     |                1.34 |                 46% |                1% |                        79% |
 | **90%, on the day of symptoms** |                1.11 |                 23% |               26% |                        95% |
+
+The third column is for outbreaks that reached 10%. Among all outbreaks in the last row, 18% are infected on average.
 
 - **Speed counts as much as numbers.** Half of the people at once do as much as 90% a day later. After three days there is little left to prevent.
 - **Isolation cannot stop this infection alone**, because two thirds of infections come before symptoms.
@@ -82,9 +90,9 @@ The usual method fits a straight line to the logarithm of daily counts. Here it 
 Averages are from 1,000 outbreaks, or 100 among 100,000 people.
 
 - **Counting recent cases by day of symptoms can hide an outbreak.** Cases double every 6.7 days, and the counts seem to fall, because late reports are still missing. Counting the same cases by day of report avoids this.
-- **Missing a constant share of cases does not bias growth.** A share that rises looks like faster spread.
+- **Missing a constant share of cases does not bias growth in a large population.** In a small one the tenth report comes later, when more people have been infected already, and most of the extra shortfall comes from that. A share that rises looks like faster spread.
 - **Small populations run out of people**, so growth over three weeks falls short of early growth. No reporting is at fault.
-- **The usual interval is too narrow** even for complete counts, because one day's cases cause the next ones.
+- **The usual interval holds the truth too rarely**, even for complete counts among 100,000 people: 81% and not 95%. It takes days as independent, which they are not in an outbreak. In the small population, people running out adds to this.
 - **Counts cannot say how many people a case infects.** That needs an assumed time between infections. The right one gives 1.62 from unlimited records. One that is twice as long gives 2.28 from the same counts.
 
 ## Limits
@@ -92,5 +100,5 @@ Averages are from 1,000 outbreaks, or 100 among 100,000 people.
 - Nobody has overlapping circles of contacts, such as a household or a class where everyone meets everyone. [Published work](https://doi.org/10.1186/1742-4682-6-11) finds that such circles slow an infection further, so real times could be longer.
 - Everyone with an infection has symptoms, is present every day and stays immune. Nobody changes behavior, except those who isolate.
 - The fitted timing describes infections that happened, which already reflect contacts and isolation in that outbreak. It stands in for infectiousness here.
-- Each kind of lasting pairs is one random set of friendships.
+- Lasting pairs were tried among 400 people only.
 - With 2,000 people and 10 first cases, half a percent are infected on day 0.
