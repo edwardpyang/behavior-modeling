@@ -9,12 +9,14 @@ import json
 import math
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import numpy as np
-from scipy.optimize import brentq
-from scipy.special import expit
+from scipy import stats
+from scipy.optimize import brentq, minimize_scalar
+from scipy.special import expit, xlogy
 
 from socialsim import ActorLabelError, Analysis, Cell, Experiment, OddsRatio, Pipeline, World
 from socialsim.arrays import Array
@@ -25,6 +27,8 @@ PATIENTS = ("X", "Y", "Z")
 PRACTICES, DOCTORS_PER_PRACTICE = 40, 8
 VISITS = 20_000
 WORLD_SEED = 2027
+# Two explanations that are the same for every doctor, and whether each is about entries.
+UNIFORM = {"doctors refer Y less": False, "Y's referrals go unrecorded": True}
 # The gap that every "looks the same" world is built to show in the records, comparing within practices.
 RECORDED_GAP = 0.75
 
@@ -53,11 +57,23 @@ def unequal_care(ratio: float) -> World:
     return clinic().with_odds_ratio("referred", "Y", ratio, hold_target_totals=True)
 
 
-def entry(group: str, rate: float) -> Pipeline:
-    """Record this share of one group's referrals. The rest stay in the data as "not referred"."""
-    confusion = np.stack([np.eye(2)] * len(PATIENTS))
-    confusion[PATIENTS.index(group), 0] = [rate, 1 - rate]
+def entry(group: str, rate: float | Array) -> Pipeline:
+    """Record this share of one group's referrals, the same for all or by doctor. The rest stay in the data as "not referred"."""
+    confusion = np.tile(np.eye(2), (*np.shape(rate), len(PATIENTS), 1, 1))
+    confusion[..., PATIENTS.index(group), 0, :] = np.stack([rate, 1 - np.asarray(rate)], -1)
     return Pipeline((ActorLabelError(confusion),))
+
+
+def same_records(ratio: float) -> Cell:
+    """Return equal care whose expected records are exactly those of ``unequal_care(ratio)``, for a ratio up to 1.
+
+    A doctor who refers a share p of patients would refer p * ratio / (1 - p + p * ratio) of group Y under unequal
+    care. Here that doctor refers p of them, and enters the share that makes up the difference.
+    """
+    if not 0 < ratio <= 1:
+        raise ValueError("missing entries can only lower a ratio, so it must be above 0 and at most 1")
+    refers = clinic().actors[:, OUTCOMES.index("referred")]
+    return Cell(clinic(), entry("Y", ratio / (1 - refers + ratio * refers)))
 
 
 def recorded_ratio(cell: Cell, question: OddsRatio) -> float:
@@ -93,6 +109,57 @@ def scenarios() -> tuple[dict[str, Cell], dict[str, float]]:
     return cells, settings
 
 
+def best_fit(records: Array, *, entries: bool) -> tuple[float, float]:
+    """Fit one explanation of a gap that is the same for every doctor, by maximum likelihood.
+
+    With ``entries``, group Y's referrals are entered at one rate. Without, every doctor refers Y less by one odds
+    ratio. Each doctor also has a rate of referral, which has a closed form given the rate or ratio. Returns the
+    log likelihood, less a constant that is the same for both explanations, and the rate or ratio.
+    """
+    own = PATIENTS.index("Y")
+    others_yes, others_no = np.delete(records, own, 2).sum(2).T
+    yes, no = records[:, :, own].T
+
+    def fitted(value: float) -> float:
+        # Setting the slope of the log likelihood to 0 gives square * p**2 + line * p + referred = 0.
+        referred, extra = others_yes + yes, value - 1
+        if entries:
+            square = value * (referred + others_no + no)
+            line = -(referred * (1 + value) + others_no + value * no)
+        else:
+            square = extra * (yes - referred - others_no)
+            line = referred * (extra - 1) - others_no - no - extra * (yes + no)
+        refers = 2 * referred / (np.sqrt(np.maximum(line**2 - 4 * square * referred, 0)) - line)
+        refers_y = refers * value if entries else refers * value / (1 + extra * refers)
+        terms = xlogy(others_yes, refers) + xlogy(others_no, 1 - refers) + xlogy(yes, refers_y) + xlogy(no, 1 - refers_y)
+        return float(terms.sum())
+
+    found = minimize_scalar(lambda value: -fitted(value), bounds=(0.05, 1), method="bounded", options={"xatol": 1e-9})
+    return -float(found.fun), float(found.x)
+
+
+def visits_to_tell_apart(chance: float = 0.95) -> float:
+    """Return the visits to these doctors at which the better fit is about this often the true explanation.
+
+    One world has unequal care and the other missing entries, each the same for every doctor. This is for the harder
+    of the two to recognize. In large samples the difference in log likelihood is normal, with a variance of twice its
+    mean, and its mean is proportional to visits. ``told_apart`` checks that by simulation.
+    """
+    expected = [scenarios()[0][name].recorded() for name in UNIFORM]
+    differences = [abs(best_fit(records, entries=True)[0] - best_fit(records, entries=False)[0]) for records in expected]
+    return VISITS * 2 * float(stats.norm.ppf(chance)) ** 2 / min(differences)
+
+
+def told_apart(visits: float, repetitions: int, seed: int) -> dict[str, float]:
+    """Return how often the better fit is the true explanation, in simulated datasets from each world."""
+    cells, found = scenarios()[0], {}
+    for name, entries in UNIFORM.items():
+        cell = replace(cells[name], world=cells[name].world.scaled(visits / VISITS))
+        draws = [cell.draw(stream(seed, number, "told_apart", f"{name}, {visits:.0f}")) for number in range(repetitions)]
+        found[name] = float(np.mean([best_fit(records, entries=entries)[0] > best_fit(records, entries=not entries)[0] for records in draws]))
+    return found
+
+
 def audit(rate: float) -> tuple[float, int]:
     """Say what checking charts would find if missing entries explained the gap.
 
@@ -103,6 +170,25 @@ def audit(rate: float) -> tuple[float, int]:
     missed = visits[0] * (1 - rate)
     share = float(missed / (missed + visits[1]))
     return share, math.ceil(math.log(0.05) / math.log(1 - share))
+
+
+def compare_explanations(ratio: float, repetitions: int, seed: int) -> dict[str, dict[str, float]]:
+    """Print how close missing entries come to unequal care, and return how often the two can be told apart."""
+    cells = scenarios()[0]
+    care, twin = cells["doctors refer Y less"], same_records(ratio)
+    print("\nRecorded odds ratio within doctors, and the largest difference from unequal care in any expected count:")
+    shown = {"unequal care": care, "one entry rate for all doctors": cells["Y's referrals go unrecorded"], "entry rate by doctor": twin}
+    for name, cell in shown.items():
+        print(f"  {name}: {recorded_ratio(cell, SAME_DOCTOR):.4f}, {np.abs(cell.recorded() - care.recorded()).max():.2g}")
+    entered = twin.pipeline.kernel(len(OUTCOMES), len(PATIENTS))[:, 0, 1, 0, 1]
+    print(f"  entry rates by doctor: {entered.min():.0%} to {entered.max():.0%}")
+
+    print("\nIf the gap or the entry rate is the same for every doctor, how often the better fit is the true explanation:")
+    found = {}
+    for visits in (VISITS, visits_to_tell_apart()):
+        found[f"{visits:.0f}"] = rates = told_apart(visits, repetitions, seed)
+        print(f"  {visits:,.0f} visits: " + ", ".join(f"{name} {rate:.1%}" for name, rate in rates.items()))
+    return found
 
 
 def study(repetitions: int, seed: int) -> Experiment:
@@ -128,8 +214,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {name}: {value:.3f}")
     print(f'\nIf missing entries explain it, {share:.1%} of Y\'s "not referred" charts hold a referral.')
     print(f"Checking {charts} of them would find at least one 95% of the time.")
+
+    apart = compare_explanations(settings["true_ratio"], args.repetitions, args.seed)
     if args.output:
-        saved = {"summary": [row._asdict() for row in results.summary()], "settings": settings, "manifest": results.manifest}
+        rows = [row._asdict() for row in results.summary()]
+        saved = {"summary": rows, "settings": settings, "telling_apart": apart, "manifest": results.manifest}
         args.output.write_text(json.dumps(saved, indent=2) + "\n")
         sys.stderr.write(f"wrote {args.output}\n")
 

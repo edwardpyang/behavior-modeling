@@ -160,7 +160,7 @@ The next two studies use made-up data.
 
 ### Unequal care, or uneven records?
 
-[research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the records look the same in all three. Comparing patients of the same doctor exposes the third. Neither comparison separates the first two, but checking a few dozen charts could.
+[research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the recorded odds ratio is the same in all three. Comparing patients of the same doctor exposes the third. The first two look nearly the same, and exactly the same if the share of referrals entered varies between doctors in a certain way. Then no amount of data separates them, but checking a few dozen charts could.
 
 ## Limits
 

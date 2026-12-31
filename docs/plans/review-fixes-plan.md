@@ -1,6 +1,6 @@
 # Fixes from an outside review
 
-**Status:** ⏳ Partially implemented (2026-12-30). Items 1 and 2 are done. Items 3 to 5 are not started.
+**Status:** ⏳ Partially implemented (2026-12-30). Items 1 to 3 are done. Items 4 and 5 are not started.
 
 _Original status: 📋 Not started (2026-12-30)._
 
@@ -20,7 +20,7 @@ Out: models of perception, persistent people on both sides, encounters, networks
 | --- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | ✅  | 1. The order of groups changes results when people have habits                | Marginals match for every habit, and agreement between events matches a closed form in every order |
 | ✅  | 2. "Loss on one side cancels from an odds ratio" is stated too broadly        | The condition is stated wherever the claim is made, and the counterexample is a test               |
-| 📋  | 3. The referrals study says that more data could never separate two causes    | It shows a pair that differs slightly and a pair that is exactly the same                          |
+| ✅  | 3. The referrals study says that more data could never separate two causes    | It shows a pair that differs slightly and a pair that is exactly the same                          |
 | 📋  | 4. An undefined truth is scored as 0% coverage                                | Bias and coverage are undefined too, and missing errors and p-values are counted apart             |
 | 📋  | 5. The COVID-19 study calls exposures contacts, and trusts a p-value too much | The wording matches the source, and the text says how little clustering would undo the result      |
 
@@ -69,3 +69,13 @@ Of the 32 rates in `repeat_people`, none moved by more than 1.8 standard errors.
 **Changed.** The design notes, the docstrings of `Share`, `recording_ratio_to_explain` and `bounds_given_recording`, the README example and the crash study. No figure moved.
 
 **Studies.** `crash_records` compares single road users and two kinds of crash, so its claim was right. It now says why, and that pooling the other two road users would move the ratio from 6.6 to 6.9. No other study used the claim. `superspreading` and `covid_contacts` say that missing cases evenly does little harm, which is about other quantities and was checked separately.
+
+### 3. Referrals
+
+**Found.** Within doctors, unequal care gives a recorded odds ratio of 0.7259 and missing entries 0.7288. The expected records differ by up to 2 visits in a cell. The README said that more data would not help.
+
+**More data would help more than expected.** Fit both explanations, each the same for every doctor, and take the better one. It is right in 88.8% of 2,000 simulated datasets of 20,000 visits, for both worlds, and in 94.2% and 93.0% at 30,640 visits (at most ±1.4 points). A large-sample formula chose 30,640 as the number for 95%, so it is one or two points too hopeful with 320 doctors' own rates to estimate.
+
+**An exact pair.** Equal care, with an entry rate for group Y of `ratio / (1 - p + p * ratio)` for a doctor who refers a share `p`, has the same expected records as unequal care with that odds ratio. Entry rates run from 74% to 94%, and the tables agree to 1e-14. It works for any ratio up to 1. Above 1 it would need entry rates above 1.
+
+**Changed.** `referrals.py` builds the exact pair, computes the visits and simulates the comparison. The README says which conclusion needs which assumption. The experiment itself did not change, and its ten sets of estimates are bit-identical. No earlier figure moved.
