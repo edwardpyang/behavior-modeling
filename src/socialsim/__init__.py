@@ -16,8 +16,21 @@ from socialsim.experiment import Analysis, Cell, Condition, Experiment, Results,
 from socialsim.fraction import Fractions, Measurement, Rate, Share, standardized
 from socialsim.identify import bounds_given_recording, equivalent_null, ratio_by_stage, recording_ratio_to_explain
 from socialsim.observe import ActorLabelError, MissingLabel, Pipeline, Reporting, Stage, TargetLabelError, complete_cases
+from socialsim.onset import (
+    AskedOfPairs,
+    MeanIncubation,
+    ShareBefore,
+    fit_times,
+    free_profile,
+    joint_fit,
+    share_bounds,
+    window_end,
+    window_middle,
+    window_start,
+)
 from socialsim.outbreak import ChainCell, Outbreak, OutbreakCell, Tracing
 from socialsim.spread import ClusterReproduction, Dispersion, Reproduction, TopShare
+from socialsim.timing import Dates, PairCell, PairRecords, Pairs, Reversed
 from socialsim.world import Groups, World
 
 __all__ = [
@@ -68,4 +81,19 @@ __all__ = [
     "Reproduction",
     "TopShare",
     "Condition",
+    "AskedOfPairs",
+    "Dates",
+    "MeanIncubation",
+    "PairCell",
+    "PairRecords",
+    "Pairs",
+    "Reversed",
+    "ShareBefore",
+    "fit_times",
+    "free_profile",
+    "joint_fit",
+    "share_bounds",
+    "window_end",
+    "window_middle",
+    "window_start",
 ]
