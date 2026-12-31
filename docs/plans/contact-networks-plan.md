@@ -1,6 +1,8 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestone 1 is built.
+
+_Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
 ## Goal
 
@@ -96,7 +98,7 @@ Each milestone is one reviewable change. Run `make check` at its end. Also run t
 
 The synthetic work comes first and can be released alone after milestone 4. Milestones 5 and 6 depend on hospital data that may not be available, so nothing else waits for them.
 
-### 1. Build persistent encounters
+### 1. Build persistent encounters ✅
 
 Implement `Network` and `DailyEdges`. Start with an independent, constant-probability world and add persistence. Verify daily counts, pair identity and recurrence separately. Exercise absence and re-entry.
 
@@ -239,6 +241,12 @@ In the second world, the earlier draft’s score was the error in the return fra
 **Secondary checks.** Repeat the comparison for pairs recorded on both preceding days with three consecutive eligible days. Apply the same scoring rule to eligible pairs with no recorded contact yesterday. This checks how well each model predicts the appearance of ties. Compare pooled same-group shares and group-pair proportions computed from summed predicted probabilities against observed shares. For daily degree distributions, simulate independent pair draws conditional on each model’s forecast probabilities and compare the mean cumulative distribution function (CDF) with the observed CDF on the same roster and report the maximum distance. Separate recorded degrees among all scheduled people from degrees conditional on recorded activity. Show daily and role-specific results, data treatments and simulation uncertainty. Seven test days support a limited predictive comparison.
 
 **Exit check.** In an invented fixture, four returns among five eligible prior ties and five predictions of 0.8 must give zero error in the return fraction and a Brier score of 0.16 over those five ties. The four invented worlds above must give the stated ranking, beyond simulation error, with ties called ties. Check a missing target day, a missing prior day, an empty denominator, unsupported groups and a scheduled isolate. Swap partner identities within groups while preserving every person’s training counts by group and keeping the schedule fixed. Keep yesterday fixed and swap earlier training edges only. The individual group baseline must stay unchanged while the pair-history forecasts can differ. Changing future records must leave earlier forecasts and training inputs unchanged. Report negative results and ties. Run `make check`.
+
+## What changed while building
+
+- **`Network` has two public methods, `expected` and `draw`.** The interface list left them out, but milestone 1 has to state and draw contacts before `NetworkCell` exists.
+- **One formula for expected contacts.** The library adds up every pair, with or without activity weights. The shorter formula for equal activity, pairs times probability, is the test instead of a second code path.
+- **Absent people use random numbers too.** Each pair takes one number each day whether or not both are there. Changing one person's schedule then leaves every other pair's contacts as they were.
 
 ## Testing strategy
 

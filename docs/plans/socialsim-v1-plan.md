@@ -1,6 +1,6 @@
 # socialsim v1 plan
 
-**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–6 are done. Milestone 7 is not started.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1–6 are done. Milestone 7 has started, in [its own plan](contact-networks-plan.md).
 
 ## Goal
 
@@ -22,7 +22,7 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 | ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                        |
 | ✅  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
 | ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                          |
-| 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
+| ⏳  | 7. Networks or adaptive behavior             | [Contact networks](contact-networks-plan.md) is being built. Its benchmark decides on Rust  |
 
 Contagion is the first such need. It was planned and built separately in [transmission](transmission-plan.md), and did not need a network.
 

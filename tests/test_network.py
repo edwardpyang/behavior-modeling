@@ -1,0 +1,239 @@
+from dataclasses import replace
+from itertools import combinations
+
+import numpy as np
+import pytest
+
+from socialsim import rng
+from socialsim.network import DailyEdges, Network, check_seen, count_by_group, edge_codes
+
+FOUR = Network(("a", "b"), np.array([0, 0, 1, 1]), np.ones((3, 4), bool), np.array([[0.4, 0.1], [0.1, 0.3]]))
+AWAY = np.array([[1, 1, 1, 1], [1, 0, 1, 1], [1, 1, 1, 1]], bool)  # Person 1 is absent on the middle day.
+CROWD = Network(("a", "b", "c"), np.repeat([0, 1, 2], [15, 20, 25]), np.ones((8, 60), bool), np.full((3, 3), 0.2) + 0.2 * np.eye(3))
+
+
+def rows(edges):
+    return list(zip(edges.day.tolist(), edges.left.tolist(), edges.right.tolist(), strict=True))
+
+
+def draws(network, number, seed=1):
+    return [network.draw(rng.stream(seed, repetition, "contacts")) for repetition in range(number)]
+
+
+def met(network, number, seed=1):
+    """Return who met, [repetition, D, N, N], for left < right."""
+    found = np.zeros((number, *network.present.shape, network.group.size), bool)
+    for repetition, edges in enumerate(draws(network, number, seed)):
+        found[repetition, edges.day, edges.left, edges.right] = True
+    return found
+
+
+def expected_by_hand(network):
+    """Add up every pair that could meet, one at a time, without the library's own formula."""
+    table = np.zeros((len(network.present), len(network.groups), len(network.groups)))
+    weights = np.ones(network.group.size) if network.activity is None else network.activity
+    for day, here in enumerate(network.present):
+        for left, right in combinations(np.flatnonzero(here), 2):
+            one, other = network.group[left], network.group[right]
+            base = network.probability[one, other]
+            odds = base / (1 - base) * weights[left] * weights[right]
+            table[day, one, other] += odds / (1 + odds) / 2
+            table[day, other, one] += odds / (1 + odds) / 2
+    return table
+
+
+def test_four_people_by_hand():
+    # One pair within each group and four between them, half in each direction.
+    assert FOUR.expected() == pytest.approx(np.array([[[0.4, 0.2], [0.2, 0.3]]] * 3))
+    away = replace(FOUR, present=AWAY).expected()
+    assert away[[0, 2]] == pytest.approx(FOUR.expected()[[0, 2]])
+    assert away[1] == pytest.approx(np.array([[0, 0.1], [0.1, 0.3]]))
+
+
+def test_uneven_activity_by_hand():
+    network = replace(FOUR, probability=np.full((2, 2), 0.5), activity=np.array([0.5, 2, 0.5, 2]))
+    assert network.expected()[0] == pytest.approx(np.array([[0.5, 1], [1, 0.5]]))
+
+
+@pytest.mark.parametrize("weights", [None, np.random.default_rng(1).gamma(0.5, 2, 60)])
+def test_expected_contacts_match_every_pair_added_up(weights):
+    here = np.random.default_rng(2).random((8, 60)) < 0.7
+    network = replace(CROWD, present=here, activity=weights)
+    assert network.expected() == pytest.approx(expected_by_hand(network))
+
+
+def test_expected_contacts_match_the_number_of_pairs():
+    size = np.array([15, 20, 25])
+    possible = np.outer(size, size) / 2 - np.diag(size / 2)
+    assert CROWD.expected()[0] == pytest.approx(CROWD.probability * possible)
+
+
+def test_chances_of_zero_and_one_stay_exact():
+    network = replace(FOUR, probability=np.array([[1, 0], [0, 1.0]]), activity=np.array([1e-9, 1e9, 1e-300, 1]))
+    assert all(rows(edges) == [(day, *pair) for day in range(3) for pair in ((0, 1), (2, 3))] for edges in draws(network, 20))
+
+
+def test_no_persistence_draws_every_day_afresh():
+    found = met(FOUR, 6000)[:, :, [0, 0, 2], [1, 2, 3]]
+    chance = np.array([0.4, 0.1, 0.3])
+    both = (found[:, 0] & found[:, 1]).mean(0)
+    assert np.all(np.abs(found.mean(0) - chance) < 5 * (chance / 6000) ** 0.5)
+    assert np.all(np.abs(both - chance**2) < 5 * (chance**2 / 6000) ** 0.5)
+
+
+def test_full_persistence_repeats_the_first_day_until_someone_leaves():
+    assert all(len({(left, right) for _, left, right in rows(edges)}) * 3 == len(edges.day) for edges in draws(replace(FOUR, persistence=1), 30))
+    found = met(replace(FOUR, persistence=1, present=AWAY), 6000)
+    assert not found[:, 1, 1].any()
+    assert not found[:, 1, 0, 1].any()
+    assert np.array_equal(found[:, 0, 2, 3], found[:, 2, 2, 3])
+    # The pair (0, 1) starts afresh on the last day, so it forgets the first.
+    first, last = found[:, 0, 0, 1], found[:, 2, 0, 1]
+    assert (first & last).mean() == pytest.approx(0.4**2, abs=5 * (0.16 * 0.84 / 6000) ** 0.5)
+
+
+@pytest.mark.parametrize("persistence", [0.25, 0.64])
+def test_persistence_repeats_contacts_and_leaves_their_number_alone(persistence):
+    found = met(replace(FOUR, persistence=persistence), 12_000)[:, :, 0, 1]
+    for day in range(3):
+        assert found[:, day].mean() == pytest.approx(0.4, abs=5 * (0.24 / 12_000) ** 0.5)
+    for day in range(2):
+        for before, chance in ((True, persistence + (1 - persistence) * 0.4), (False, (1 - persistence) * 0.4)):
+            after = found[found[:, day] == before, day + 1]
+            assert after.mean() == pytest.approx(chance, abs=5 * (chance * (1 - chance) / after.size) ** 0.5)
+
+
+def test_pairs_do_not_affect_each_other():
+    counts = met(replace(FOUR, persistence=0.5), 12_000)[:, 2]
+    pairs = counts[:, *np.triu_indices(4, 1)].astype(float)
+    correlation = np.corrcoef(pairs.T) - np.eye(6)
+    assert np.abs(correlation).max() < 5 / 12_000**0.5
+
+
+@pytest.mark.parametrize("block", [1, 7, 2**18])
+def test_the_block_size_changes_nothing(block):
+    here = np.random.default_rng(3).random((8, 60)) < 0.8
+    network = replace(CROWD, persistence=0.6, present=here, activity=np.random.default_rng(4).gamma(0.5, 2, 60))
+    one, other = network.draw(rng.stream(1, 0, "x")), network.draw(rng.stream(1, 0, "x"), block=block)
+    assert rows(one) == rows(other)
+    assert len(one.day) > 1000
+
+
+def test_even_activity_is_the_same_as_none():
+    network = replace(CROWD, persistence=0.6)
+    even = replace(network, activity=np.ones(60))
+    assert np.array_equal(network.expected(), even.expected())
+    assert rows(network.draw(rng.stream(1, 0, "x"))) == rows(even.draw(rng.stream(1, 0, "x")))
+
+
+def test_one_persons_absence_leaves_other_pairs_alone():
+    here = np.ones((8, 60), bool)
+    here[2:4, 5] = False
+    network = replace(CROWD, persistence=0.6)
+    before, after = (rows(world.draw(rng.stream(1, 0, "x"))) for world in (network, replace(network, present=here)))
+    assert [row for row in before if 5 not in row[1:]] == [row for row in after if 5 not in row[1:]]
+    assert not any(day in (2, 3) and 5 in pair for day, *pair in after)
+
+
+def test_names_of_people_and_order_of_groups_do_not_matter():
+    generator = np.random.default_rng(5)
+    here, order = generator.random((4, 60)) < 0.8, generator.permutation(60)
+    chance = np.array([[0.4, 0.1, 0.2], [0.1, 0.3, 0.05], [0.2, 0.05, 0.5]])
+    network = replace(CROWD, present=here, probability=chance, persistence=0.5, activity=generator.gamma(0.5, 2, 60))
+    assert network.activity is not None
+    moved = replace(network, group=network.group[order], present=here[:, order], activity=network.activity[order])
+    assert moved.expected() == pytest.approx(network.expected())
+    codes = np.array([2, 0, 1])  # Group 0 is now called 2, and so on.
+    renamed = replace(network, group=codes[network.group], probability=chance[np.ix_(np.argsort(codes), np.argsort(codes))])
+    assert renamed.expected()[:, codes][:, :, codes] == pytest.approx(network.expected())
+
+    def repeats(world, seed):
+        counts = [np.unique(edges.left * 60 + edges.right).size for edges in draws(world, 300, seed)]
+        return np.mean(counts), np.var(counts) / 300
+
+    means, errors = zip(*(repeats(world, seed) for seed, world in enumerate((network, moved, renamed))), strict=True)
+    assert abs(means[0] - means[1]) < 5 * (errors[0] + errors[1]) ** 0.5
+    assert abs(means[0] - means[2]) < 5 * (errors[0] + errors[2]) ** 0.5
+
+
+def test_contacts_are_counted_once():
+    edges = DailyEdges(np.array([0, 0, 2]), np.array([0, 0, 2]), np.array([1, 2, 3]), n_days=3, n_people=5)
+    counts = count_by_group(edges, np.array([0, 0, 1, 1, 1]), 2)
+    assert counts.tolist() == [[[1, 0.5], [0.5, 0]], [[0, 0], [0, 0]], [[0, 0], [0, 1]]]
+    assert np.diff(edge_codes(edges)).min() > 0
+
+
+def test_edges_at_the_limits_are_accepted():
+    empty = DailyEdges(np.array([]), np.array([]), np.array([]), n_days=2, n_people=3)
+    assert count_by_group(empty, np.array([0, 1, 1]), 2).tolist() == np.zeros((2, 2, 2)).tolist()
+    last = DailyEdges(np.array([1]), np.array([1]), np.array([2]), n_days=2, n_people=3)
+    assert rows(last) == [(1, 1, 2)]
+    alone = Network(("a",), np.array([0]), np.ones((2, 1), bool), np.array([[0.5]]))
+    assert rows(alone.draw(rng.stream(1, 0, "x"))) == []
+    assert alone.expected().tolist() == [[[0]], [[0]]]
+
+
+@pytest.mark.parametrize(
+    ("day", "left", "right", "message"),
+    [
+        ([2], [0], [1], "n_days"),
+        ([-1], [0], [1], "n_days"),
+        ([0], [0], [3], "n_people"),
+        ([0], [1], [1], "left < right"),
+        ([0], [2], [1], "left < right"),
+        ([0], [-1], [1], "left < right"),
+        ([0, 0], [0, 0], [1, 1], "without repeats"),
+        ([1, 0], [0, 0], [1, 1], "sorted"),
+        ([0, 0], [0, 0], [2, 1], "sorted"),
+        ([0], [0], [1, 2], "one entry"),
+        ([0.5], [0], [1], "whole numbers"),
+    ],
+)
+def test_impossible_edges_are_refused(day, left, right, message):
+    with pytest.raises(ValueError, match=message):
+        DailyEdges(np.array(day), np.array(left), np.array(right), n_days=2, n_people=3)
+
+
+@pytest.mark.parametrize("size", [{"n_days": 0, "n_people": 3}, {"n_days": 2, "n_people": 0}])
+def test_an_empty_calendar_or_roster_is_refused(size):
+    with pytest.raises(ValueError, match="at least 1"):
+        DailyEdges(np.array([]), np.array([]), np.array([]), **size)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"groups": ("a", "a")},
+        {"groups": ()},
+        {"group": np.array([0, 0, 1, 2])},
+        {"group": np.array([0, 0, -1, 1])},
+        {"group": np.array([0, 0, 1])},
+        {"group": np.array([0, 0, 1, 0.5])},
+        {"present": np.ones((3, 5), bool)},
+        {"present": np.ones((3, 4))},
+        {"present": np.ones(4, bool)},
+        {"probability": np.full((3, 3), 0.1)},
+        {"probability": np.array([[0.1, 0.2], [0.3, 0.1]])},
+        {"probability": np.array([[0.1, np.nan], [np.nan, 0.1]])},
+        {"probability": np.full((2, 2), 1.1)},
+        {"persistence": 1.5},
+        {"persistence": np.nan},
+        {"activity": np.ones(3)},
+        {"activity": np.array([1, 1, 1, 0.0])},
+        {"activity": np.array([1, 1, 1, np.inf])},
+    ],
+)
+def test_impossible_networks_are_refused(wrong):
+    with pytest.raises(ValueError):
+        replace(FOUR, **wrong)
+
+
+@pytest.mark.parametrize(
+    ("here", "message"),
+    [(AWAY[:, [1, 0, 2, 3]], "absent"), (AWAY[:, [0, 2, 1, 3]], "absent"), (AWAY[:2], "cover"), (AWAY[:, :3], "cover")],
+)
+def test_contacts_of_absent_people_are_refused(here, message):
+    edges = DailyEdges(np.array([1]), np.array([0]), np.array([2]), n_days=3, n_people=4)
+    check_seen(edges, AWAY)
+    with pytest.raises(ValueError, match=message):
+        check_seen(edges, here)
