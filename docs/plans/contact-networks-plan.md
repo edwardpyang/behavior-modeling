@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 5 and the scoring check of milestone 6 are built. The held-out forecast of milestone 6 is not run: the 2015 release holds observed contacts only, and the archive that holds the admission dates and staff schedules could not be reached, so the fallback in milestone 5 applies and the forecast tests stay on invented data.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 5 and the scoring check of milestone 6 are built. The held-out forecast of milestone 6 is not run: the 2015 release holds observed contacts only, and the archive that holds the admission dates and staff schedules answered 503 to every request, so the fallback in milestone 5 applies and the forecast tests stay on invented data.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -210,8 +210,10 @@ gap, and refuses to write its run manifest anywhere inside this repository. The
 
 **What the audit established about access, which settles the fallback.**
 
-- The Pasteur archive could not be reached from the environment this was run in, so its contact resolution, schedules,
-  admission dates and reuse terms are all unverified. Nothing was assumed about them.
+- The Pasteur archive served nothing. Its host was first refused by the environment's network policy, and once
+  allowed it answered `503 Service Unavailable` from its load balancer for every request, its own front page included.
+  So its contact resolution, schedules, admission dates and reuse terms are all still unverified, and nothing was
+  assumed about them. **Retry it first**: the obstacle is now the archive itself, not the network policy.
 - The authors' public copy states in its own README that the admission, discharge and staff-schedule files are not
   there and live in that archive. So the public copy cannot supply the roster either.
 - The 2015 Figshare release was audited instead, as the fallback allows. It states no license at all, which is why no
@@ -355,7 +357,7 @@ Use closed-form checks independent of the implementation and exact enumeration f
 
 - [Obadia et al. (2015)](https://doi.org/10.1371/journal.pcbi.1004170) report 590 participants and 85,025 daily proximity interactions. The published analysis and the available files may use different inclusion rules.
 - [Duval et al. (2024)](https://doi.org/10.1371/journal.pcbi.1012227) used 28 days between battery changes, including 200 patients and 213 staff with recorded contacts. Their reported missingness uses patient-days and staff-hours. Daily totals alone cannot replicate the hourly calculation. These are comparison points, never target parameters.
-- The authors list presence files separately, and their public GitHub copy does not hold them. **Checked on 2026-12-31**, when milestone 5 ran: that copy's README states the admission, discharge and staff-schedule files are in the Pasteur archive alone, and the archive was not reachable from the environment the audit ran in. So file availability there, cross-release compatibility and redistribution rights are all still unverified, and the 2015 Figshare release, which states no license, holds contacts without any presence file. Public CI uses only invented fixtures.
+- The authors list presence files separately, and their public GitHub copy does not hold them. **Checked on 2026-12-31**, when milestone 5 ran: that copy's README states the admission, discharge and staff-schedule files are in the Pasteur archive alone, and that archive answered every request with `503 Service Unavailable` once its host was allowed. So file availability there, cross-release compatibility and redistribution rights are all still unverified, and the 2015 Figshare release, which states no license, holds contacts without any presence file. Public CI uses only invented fixtures.
 - The core synthetic assumptions are fixed groups, binary undirected contacts, scheduled presence, stable pair probabilities and independent pair innovations. Activity can vary by person. The core model omits capacity constraints, spatial movement, social influence and personal preferences for groups. Study fixtures add fixed differences between pairs or preferences for groups separately.
 
 ## Review and release decision
