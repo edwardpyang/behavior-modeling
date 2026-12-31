@@ -31,3 +31,7 @@ wheels/
 *.csv
 *.ipynb
 *.png
+
+# Made-up fixtures are a deliverable, not data: each fixtures folder holds a README saying every row in it is invented.
+# Tests read them from the checkout, so CI fails without them. Nothing outside these folders is re-included.
+!/research/**/fixtures/*.csv
