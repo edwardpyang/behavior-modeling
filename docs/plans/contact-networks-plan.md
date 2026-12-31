@@ -1,0 +1,205 @@
+# SocialSim contact networks and incomplete observation
+
+**Status:** 📋 Not started (2026-12-30). Independent of the timing work. Reviewed against [main at 35744ee](https://github.com/edwardpyang/behavior-modeling/tree/35744eefe0ebab7720f452f88355dffc8e7ea0a2).
+
+## Goal
+
+Measure how repeated encounters and incomplete observation change estimates of social mixing. Test whether stable differences between pairs can explain repeat encounters, then compare forecasts on later records.
+
+## Scope
+
+- Build a sparse daily contact model with persistent people at both ends, group membership, presence, repeated relationships and correlated gaps in recording. Report results by day and over the full observation period.
+- Use the 2024 i-Bird contact study as a reference for network structure. Keep the 2015 release as a separate data audit. The first release needs neither external file.
+- Exclude clinical outcomes, swab or strain records, individual source attribution, disease dynamics, mobility simulation, inferred motives and changes to the subway analysis. A hospital encounter pattern cannot establish how riders encounter one another.
+- Version one simulates binary daily contacts. Report duration sensitivity separately. Keep NumPy and SciPy as the only runtime dependencies.
+
+## Coordination with the timing work
+
+Claude owns the [timing plan](https://github.com/edwardpyang/behavior-modeling/blob/35744ee/docs/plans/timing-plan.md), including the change to how each analysis computes its recorded value. Do not edit that plan, its implementation, or its tests. Use a separate branch from main. Keep the first five milestones in new files and import from the new modules directly. No changes to shared exports, runner, project configuration, make targets or root documentation during parallel development.
+
+After timing merges, rebase and inspect the actual runner API. Reuse its default recorded-value behavior for the mixing share. If its API changes, adapt the new condition locally. Do not implement a second runner or duplicate its scoring. Existing public signatures changed by this plan and existing callers requiring migration both total zero. The five [prior fixes](https://github.com/edwardpyang/behavior-modeling/pull/1) are already merged.
+
+## Architecture
+
+```text
+src/socialsim/network.py               NEW  daily edges, schedules and synthetic pair model
+src/socialsim/network_observation.py   NEW  endpoint visibility and observation adapter
+src/socialsim/network_metrics.py       NEW  mixing share and graph summaries
+tests/test_network.py                  NEW  accounting, presence and persistence
+tests/test_network_observation.py      NEW  expected counts, dependence and invariants
+tests/test_network_metrics.py          NEW  estimands and runner integration
+research/contact_networks/             NEW  audit.py, benchmark.py, forecast.py, README.md and tests
+docs/plans/contact-networks-plan.md    NEW  this plan
+src/socialsim/__init__.py              MOD  final integration only
+docs/design.md, README.md              MOD  final integration only
+```
+
+A new `NetworkCell` implements `Condition`. The existing `Engine` protocol promises the expected counts of any supplied `World`. An undirected network instead imposes presence, forbids self-pairs and allows at most one edge per pair per day. Keep the existing engines unchanged. Use graph summaries outside the runner when their expected values cannot be calculated from a table of expected counts.
+
+## Public interfaces
+
+Proposed Python signatures. Array dimensions are days D, people N, groups G and pair-days E in each edge list. Use frozen, picklable dataclasses. Validate local invariants on construction and cross-check against the roster before analysis.
+
+```python
+DailyEdges(day: Array, left: Array, right: Array, *, n_days: int, n_people: int)
+NetworkDraw(latent: DailyEdges, recorded: DailyEdges, visible: Array, valid_day: Array)
+Network(groups: tuple[str, ...], group: Array, present: Array,
+        probability: Array, persistence: float = 0.0)
+NetworkCell(network: Network, visibility: Array, pipeline: Pipeline = Pipeline())
+NetworkCell.groups -> Groups                       # property
+NetworkCell.truth(self) -> Array
+NetworkCell.recorded(self) -> Array
+NetworkCell.draw(self, generator: Generator) -> Array
+NetworkCell.draw_edges(self, generator: Generator) -> NetworkDraw
+SameGroupShare()
+SameGroupShare.measure -> str                       # property
+SameGroupShare.scale -> Scale                       # property
+SameGroupShare.estimator -> Callable[[Fractions], Measurement]  # property
+SameGroupShare.tables(self, counts: Array, groups: Groups) -> Fractions
+SameGroupShare.value(self, expected: Array, groups: Groups) -> float
+summarize_edges(edges: DailyEdges, group: Array, present: Array,
+                visible: Array, valid_day: Array) -> dict[str, Array]
+```
+
+- `DailyEdges` stores three equal-length integer vectors [E] and explicit roster and calendar sizes. Require positive sizes, sorted unique triples, `0 <= day < n_days` and `0 <= left < right < n_people`. An empty list keeps its full dimensions. Validate against `present.shape` and reject synthetic contacts with an absent endpoint. Quarantine conflicting external rows in the audit.
+- `group[N]` indexes unique names. `present[D,N]` is a known Boolean schedule in synthetic runs. `probability[G,G]` is symmetric with entries in [0,1]. `persistence` is in [0,1]. `visibility[D,N]` gives observation probabilities conditional on presence. Reject nonfinite probabilities, out-of-range values and mismatched shapes. Preserve isolated people in the roster.
+- `NetworkDraw` keeps the latent and recorded edges from one draw, the realized Boolean `visible[D,N]` and Boolean `valid_day[D]`. Draw visibility once per person-day and keep it even when no edge occurs. Recorded edges must be a subset of latent edges with both endpoints visible. For synthetic observations, mark a day invalid if people are scheduled and none are visible. Never use the edge count to set this flag. A valid day can have zero contacts.
+- Only the recorded [D,G,G] counts reach the estimator. Split each edge equally between orientations, so a same-group edge contributes one to the diagonal. Use this projection only for symmetric summaries. Never count the halves as independent observations.
+- Represent the two group axes with the same tuple of names. The primary quantity is the fraction of pair-days within the same group, pooled across days. Divide the sum of diagonal counts by the total. This weights days by observed volume. It differs from a mean of daily shares. Return a single pooled Fractions row [1,1] for the diagonal over the total, weight [1], part=True. Use a logit scale for interior values. Supply a point-only default estimate with unavailable error and p-value, since pair-days can be dependent. Compare against the existing standardized estimator as an explicitly naive diagnostic. Return an unavailable estimate at unsupported boundaries, keep the raw share for descriptive output, and count failures.
+- `summarize_edges` reports recorded degree [D,N], pair count and same-group share [D], plus returning counts, eligible prior counts and repeat shares [D−1]. For the coverage-verified summary, require known Boolean presence and visibility. Mark degree unavailable for absent or invisible people and all metrics unavailable on invalid days. Use zero degree for a visible isolate on a valid day.
+- For each adjacent pair of valid calendar days, start with yesterday’s recorded pairs. Keep pairs with both endpoints present and visible on both days. Count how many appear today and divide by the retained count. Return an unavailable share for an empty denominator. Never bridge gaps. Compute latent recurrence separately using the true edges and the presence schedule, including days lost to recording.
+- Keep unknown presence and unknown coverage as separate statuses in the study reader. Never turn either into a verified Boolean mask. With incomplete device logs, report schedule-based recorded recurrence separately. With no schedules, limit summaries to observed edges, including recurrence among yesterday’s recorded pairs and degree conditional on activity. A nonzero contact count cannot certify full-day coverage.
+
+## Model and observation
+
+For each eligible unordered pair, use its group-pair probability p. On the first eligible day draw a Bernoulli(p) state. On consecutive eligible days copy the previous state, including a non-contact, with probability h and otherwise draw afresh. Reset after an absence. Membership and p stay fixed. This gives marginal contact probability p and latent next-day recurrence h + (1 − h)p. It isolates persistence without changing expected daily counts. Use an independent daily draw at h = 0 as the baseline.
+
+Count possible pairs by group directly. For group size n there are n(n − 1)/2 within-group pairs. For distinct groups there are n × m. Use these totals and p for analytic truth. Iterate candidate pairs in bounded blocks. Store previous active edges only. Document quadratic candidate work and avoid a dense day-by-person-by-person array.
+
+Use the generator supplied by the named experiment stream. Draw the entire true edge list before sampling observation, so visibility cannot change later latent contacts. In study scripts use rng.stream with distinct component names for schedule, contacts and audit perturbations. Leave existing streams untouched.
+
+Sample visibility once per person-day. Both endpoints must be visible in this synthetic model. Separately, evaluate pair reporting using the existing `Pipeline.kernel()`. Accept only symmetric, label-preserving retention in the first release. Reject asymmetric, relabeling or missing-label kernels until endpoint semantics are specified. Derive expected records from the sum over eligible pairs of p times both visibility probabilities times kernel retention. This assumes independent visibility across people, conditional on the supplied schedule. An outage can set a whole day to zero. A missing observation never resets the underlying tie.
+
+A reporting rule requiring two visible endpoints is a scenario. Real sensors may record an encounter on just one device. Keep the observed-data definition separate.
+
+For an eligible pair recorded yesterday with both endpoints visible today, independent pair retention q gives recorded recurrence `q × [h + (1 − h)p]`. If conditioning only on scheduled presence, multiply again by today's two independent visibility probabilities under the synthetic assumptions. In external records the fitted recurrence coefficient describes the recorded sequence. It can absorb stable differences in routines and recording quality.
+
+## Implementation order
+
+Each milestone is one reviewable change. Run `make check` at its end. Also run the touched tests alone after stream or parallel changes. Record pass counts, skipped tests, failures and reasons. Keep the dated status current, retaining the original status when it changes.
+
+### 1. Establish the data audit and fallback
+
+Build the study reader and a small invented fixture. Accept external paths only. Save source version, file hashes, date coverage, row-count reconciliation and exclusion reasons in a private run manifest. Verify terms separately for every source. Keep all external rows, unpublished counts and manifests containing those results outside the public repository.
+
+- First try the [Pasteur archive](https://gitlab.pasteur.fr/qleclerc/network_algorithm) referenced by the [authors’ README](https://github.com/qleclerc/network_algorithm). Verify contact resolution, date span, schedules, admission dates, ID compatibility and reuse terms. Do not assume the IDs line up across releases.
+- Require a dated roster independent of recorded contacts for forecasting. Include scheduled people with no recorded edges. Verify that removing all evaluation-week contact rows leaves the roster and training inputs identical. Use the published 413 people with recorded contacts only as a descriptive cross-check. Record the evidence for calendar gaps and distinguish a known outage, an unresolved empty date and a verified zero-contact day.
+- If schedules cannot be verified, fall back to the [Figshare contact release](https://doi.org/10.6084/m9.figshare.1290932) for observed-only descriptions. If neither is available, run only synthetic tests and label empirical work pending. Keep externally generated synthetic examples separate from real observations.
+- Audit directed rows, distinct ordered pair-days, reciprocal pairs, single-direction observations, inconsistent durations, distinct people and whole-day gaps. Identify exact duplicates before grouping. Quarantine unexplained duplicate directions. For binary contacts, count either direction once. Compare reciprocal-only results. For paired durations report the mean of both tallies as a convention, with minimum and maximum sensitivities. Never add the two directions.
+- Reconcile the 2015 paper’s published 85,025 daily interactions against the release by period, participants, edge definition and filtering. Document any residual gap. No tuning to match totals. Totals from the preliminary review are unverified and stay outside the public plan.
+
+**Exit check.** Reversing input order leaves an invented fixture unchanged. Include a unilateral reading, conflicting reciprocal durations, a missing day and an isolated person. The audit accounts for every input row. External data absence is explicit. Run `make check`.
+
+### 2. Build persistent encounters
+
+Implement `Network` and `DailyEdges`. Start with an independent, constant-probability world and add persistence. Verify daily counts, pair identity and recurrence separately. Exercise absence and re-entry.
+
+**Exit check.** Hand-enumerate all eligible pairs for a four-person, three-day fixture. Check h = 0 and h = 1, intermediate h against the recurrence formula, and invariance in distribution to permutations of people and group codes. Reject IDs equal to N, days equal to D, mismatched dimensions and absent endpoints. Include valid boundary indices, an empty edge list and an isolated last person. Run `make check`.
+
+### 3. Separate contact from observation
+
+Implement the visibility and observation adapter. Keep synthetic truth accessible for evaluation but inaccessible to the estimator. Store unknown availability separately from known absence in the study reader.
+
+Use three invented fixtures to test observation independently of the estimator.
+
+1. **Missing versus zero.** Record one pair yesterday and no pair today. With both people visible today, recurrence is 0/1. With one offline, it is 0/0 and unavailable. Include a full outage and a separate verified day with no edges.
+1. **Shared loss.** Give a center two guaranteed contacts and no edge between the leaves. When only the center has 50% visibility, observe zero or two edges with equal probability. With full visibility and independent 50% pair retention, exactly one edge appears half the time. Both scenarios average one edge.
+1. **Recorded recurrence.** Set p = h = 0.5, full visibility and independent 50% pair retention. Check latent recurrence of 0.75 and recorded recurrence of 0.375 using their respective denominators.
+
+**Exit check.** Perfect recording preserves the edge list. Check marginal means and the joint outcomes above. Changing only visibility must leave the entire latent history unchanged for the same seed. Verify that the masks belong to the same draw as the edges. Run `make check`.
+
+### 4. Score mixing and test identifiability
+
+Implement the mixing estimator and graph summaries. Use the current runner unchanged through module imports. Defer any timing-specific adapter to milestone 6. Compare complete observation, independent pair loss, correlated person-day loss and whole-day gaps. Report both unconditional failure counts and bias among successful repetitions. Keep an independent-edge interval only as an explicitly labeled benchmark. Use independent simulation replicates for Monte Carlo uncertainty.
+
+**Test A · Indistinguishable records.** Construct two invented worlds with independent pair-days and full visibility. For one within-group pair type, use p = 0.2 with perfect reporting in world A and p = 0.4 with independent 50% retention in world B. Give the remaining types identical probabilities and full reporting in both worlds and include positive expected cross-group counts. Verify identical observed edge distributions and different true mixing shares.
+
+**Test B · Two explanations for repeated encounters.** Add a study-only benchmark in `benchmark.py`. In one world each pair independently draws a fixed daily probability of 0.1 or 0.9 with equal probability, then draws contacts independently across days given that probability. In the other, every pair uses p = 0.5 and h = 0.64. Use constant presence, perfect recording and the same group composition. The values below are synthetic.
+
+| Probability for a randomly selected pair      | Fixed pair differences | State persistence |
+| --------------------------------------------- | ---------------------: | ----------------: |
+| Contact on a given day                        |                    50% |               50% |
+| Contact after a contact yesterday             |                    82% |               82% |
+| Contact after contacts on both preceding days |                 89.02% |               82% |
+
+For the first world, the last two rows are `E[p²] / E[p]` and `E[p³] / E[p²]`. In the second world only yesterday’s state enters the transition. Thus a model can match the entire two-day distribution and still miss longer runs. Keep the pair-specific probabilities private to the synthetic generator. No new public model parameter is needed.
+
+**Exit check.** Enumerate all eight three-day histories independently of the sampler. Check the four two-day probabilities for equality and the three-day contrast above. Use pooled eligible counts across independent draws and report unsupported histories. Also verify that permuting person IDs leaves the comparison unchanged in distribution. Distinguishing these two examples does not identify a unique cause in real records. Run `make check`.
+
+### 5. Evaluate on held-out observations
+
+**Eligibility and split.** Use July 27–August 16, 2009 for fitting and August 17–23, 2009 for testing, matching the 28-day window studied in 2024. Treat the split as retrospective. Freeze roster rules, scoring and model choices before fitting. Require an independent schedule including isolates. If it is unavailable, keep observed-network descriptions in the private audit and run the forecast tests on invented data.
+
+Use scheduled presence as the primary eligibility rule for recorded contacts. Exclude confirmed full outages and unresolved missing dates. Report a separate coverage-verified comparison where device logs permit it, using the same coverage rule in training and testing. Keep verified zero-contact dates. For each comparison, fix one common set of supported pairs for all models. Report all exclusions by reason. In the coverage check, use target-day device logs only to determine which forecasts can be scored.
+
+**Fit once.** For each unordered group pair, estimate p as recorded pair-days divided by eligible pair-days on training dates. Exclude group pairs without training exposure from all models. Fit a common h in [0,1] by least squares against group-specific recorded recurrence `h + (1 − h)p`, weighting by eligible prior contacts. Omit groups without prior contacts from that fit. If no informative group has p below one, mark the persistence comparison unavailable. Do not apply further recording loss to fitted rates.
+
+**One-day forecasts.** Freeze parameters at the training cutoff. Use only information through yesterday plus the target day’s schedule. For a pair eligible on both days let y equal one if it was recorded yesterday and zero otherwise.
+
+| Model                   | Predicted probability today                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| Independent group rates | p                                                                                      |
+| Persistence             | h × y + (1 − h)p                                                                       |
+| Carry forward yesterday | y                                                                                      |
+| Stable pair differences | (c + 2p) / (n + 2), where c and n count the pair’s recorded and eligible training days |
+
+The fourth baseline shrinks sparse histories toward the group rate with two days of prior weight, fixed in advance. This is a forecasting convention. Keep the exact two-probability mixture in Test B separate. Use p in every model for a new or returning pair with no eligible previous day. After a gap restart from p and skip that transition for recurrence. Do not use test-week contacts to refit any parameter.
+
+**Primary score.** For each test day, select yesterday’s recorded pairs eligible on both days. Average each model’s predicted return probabilities over this identical set. Take the absolute difference from the actual returning fraction, then average those errors equally across valid test days. Score August 17 against August 16 when eligible. Skip a transition if either day is invalid or its denominator is empty. Report each denominator, the number of scored days out of seven and the excluded dates. With no valid transitions, report the comparison as unavailable. Score the predicted fraction directly. Averaging errors across simulated draws would additionally penalize forecast variability.
+
+**Secondary checks.** Repeat the comparison for pairs recorded on both preceding days with three consecutive eligible days. Apply the same scoring rule to eligible pairs with no recorded contact yesterday. This checks how well each model predicts the appearance of ties. Compare pooled same-group shares and group-pair proportions computed from summed predicted probabilities against observed shares. For daily degree distributions, simulate independent pair draws conditional on each model’s forecast probabilities and compare the mean cumulative distribution function (CDF) with the observed CDF on the same roster and report the maximum distance. Separate recorded degrees among all scheduled people from degrees conditional on recorded activity. Show daily and role-specific results, data treatments and simulation uncertainty. Seven test days support a limited predictive comparison.
+
+**Exit check.** In an invented fixture, four returns among five eligible prior ties and five predictions of 0.8 must give zero daily absolute error. Check a missing target day, a missing prior day, an empty denominator, unsupported groups and a scheduled isolate. Changing future records must leave earlier forecasts and training inputs unchanged. Report negative results and ties. Run `make check`.
+
+### 6. Integrate and decide whether Rust is justified
+
+After the timing merge, verify `Condition`, `Analysis`, scoring, manifest and exports against the latest main. Test pickling, standalone imports, named streams, worker-count invariance and identical existing results. Add documentation and a runnable synthetic example.
+
+Set the runtime and memory budget with the target workload before timing. Profile one small and one larger invented network at fixed density and at fixed mean degree. Measure end-to-end time, peak memory, pair generation, recording and estimation. Try sparse or blocked NumPy improvements first. A Rust prototype is a separate decision if a representative run misses its stated budget and network work dominates. Require distributional agreement, a maintained NumPy reference and a demonstrated end-to-end benefit before adoption.
+
+Vary group count G independently of population size. The current `Pipeline.kernel()` uses float64 arrays of shape [K,G,G,G+1,G+1], where K is 1 or D. Estimate `8 × K × G² × (G+1)²` bytes before allocation. At G = 100 this is about 778 MiB for K = 1 and 21.3 GiB for K = 28, before temporary arrays and workers. Document the small-group scope. Skip benchmark cases exceeding the declared budget and report the estimate. Test the budget check without allocating these large arrays.
+
+**Exit check.** Existing examples and saved configurations retain their behavior. Run `make check` plus standalone network tests with one and multiple workers. Publish a short benchmark decision with hardware and settings.
+
+## Testing strategy
+
+Use closed-form checks independent of the implementation and exact enumeration for tiny networks. For each stochastic check preselect seeds and repetition counts. Compare the mean to the analytic target within five Monte Carlo standard errors, with an explicit numerical tolerance for deterministic cases. For synthetic probability checks, pool eligible counts and use independent repetitions as sampling units. For the held-out forecast score, weight valid days equally as specified in milestone 5. Report denominators, simulation error for every estimated bias and rejection rate, and the number of undefined results.
+
+## Risks and Gaps
+
+| Risk                                            | Resolution                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The timing branch changes the runner            | Defer shared-file edits and verify against merged main.                                                |
+| Co-presence is mistaken for a working sensor    | Keep documented presence, evidence of recording and unknown status distinct.                           |
+| Schedule and contact releases differ            | Match only documented identifiers within a compatible release. Keep unpublished discrepancies private. |
+| Matching one number is mistaken for equivalence | Distinguish equal expectations, equal summaries and identical data distributions.                      |
+| Stable pair differences mimic persistence       | Compare a fixed pair baseline and three-day histories. Interpret h as predictive.                      |
+| Future contacts select the roster               | Require independent schedules and test that withholding later contacts preserves prior forecasts.      |
+| Dense kernels dominate sparse edges             | Check group count and memory across workers before benchmarking.                                       |
+| Daily aggregation hides encounter order         | Restrict claims to daily pair-days. Do not infer within-day sequences.                                 |
+| A hospital model is generalized to riders       | Require a separate exposure model and independent validation for any transit study.                    |
+
+## Assumptions and sources
+
+- [Obadia et al. (2015)](https://doi.org/10.1371/journal.pcbi.1004170) report 590 participants and 85,025 daily proximity interactions. The published analysis and the available files may use different inclusion rules.
+- [Duval et al. (2024)](https://doi.org/10.1371/journal.pcbi.1012227) used 28 days between battery changes, including 200 patients and 213 staff with recorded contacts. Their reported missingness uses patient-days and staff-hours. Daily totals alone cannot replicate the hourly calculation. These are comparison points, never target parameters.
+- The authors list presence files separately. File availability, cross-release compatibility and redistribution rights remain unverified. Public CI uses only invented fixtures.
+- The core synthetic assumptions are fixed groups, binary undirected contacts, scheduled presence, stable pair probabilities and independent pair innovations. The model omits capacity constraints, spatial movement, social influence and latent individual preferences. The separate benchmark allows fixed differences between pairs.
+
+## Review and release decision
+
+First review exposed two issues. Scoring a network as a generic World would violate the engine contract, and daily sensor totals cannot validate hourly schedules. The revised design uses a separate condition and makes hourly checks conditional on a compatible release.
+
+Second review separated scheduled presence from device coverage, specified one-day-ahead evaluation without future activity, and isolated the timing branch's shared files. The synthetic suite can ship on its own. Label the study as descriptive until compatible inputs support evaluation. Claim predictive improvement only for the held-out comparisons actually won. Keep the Rust decision independent of those findings.
+
+The independent review added explicit edge bounds, realized visibility masks, shared-loss tests, a common forecast denominator and a memory check. The added three-day benchmark tests whether persistent pair differences alone can explain apparent recurrence. All six milestones remain planned. Shared integration stays behind the timing merge.
