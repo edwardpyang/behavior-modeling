@@ -47,7 +47,7 @@ SWAPS = 20  # Swaps for each friendship when drawing them.
 FEW = 400  # People in the comparisons where every pair is different, which cost more.
 # From the fit to 93 pairs, rounded: research/presymptomatic/README.md. It describes infections that happened.
 COURSE = Course(incubation_mean=5.8, incubation_shape=3.65, peak=-1.7, sd=2.2, risk=RISK)
-DELAY = (0.05, 0.15, 0.25, 0.2, 0.15, 0.1, 0.06, 0.04)  # From symptoms to report, 2.8 days on average.
+DELAY = (0.05, 0.15, 0.25, 0.2, 0.15, 0.1, 0.06, 0.04)  # From symptoms to report, 3.0 days on average.
 SHARES = (0.1, 0.5)
 MIDDLE = (50, 2.5, 97.5)
 
@@ -78,8 +78,14 @@ def equal_friends(people: int, friends: int, generator: Generator) -> Array:
 
 
 def random_friends(people: int, friends: int, generator: Generator) -> Array:
-    """Return who knows whom, [N, N], if every pair is equally likely to be friends. Some people then have many more."""
-    known = np.triu(generator.random((people, people)) < friends / (people - 1), 1)
+    """Return who knows whom, [N, N], if friendships fall on pairs at random.
+
+    Their number is fixed, so that people have exactly this many friends on average. Some have many more than others.
+    """
+    left, right = np.triu_indices(people, 1)
+    chosen = generator.choice(len(left), people * friends // 2, replace=False)
+    known = np.zeros((people, people), bool)
+    known[left[chosen], right[chosen]] = True
     both: Array = known | known.T
     return both
 
@@ -87,14 +93,13 @@ def random_friends(people: int, friends: int, generator: Generator) -> Array:
 def lasting_pairs(known: Array, contacts: float, chance: float) -> Network:
     """Return people who meet each friend with this chance every day, and anyone else by chance.
 
-    Expected contacts are ``contacts`` a day for a person with an average number of friends. Random friendships can come
-    out up to a tenth above that, and then nobody meets by chance.
+    Expected contacts are ``contacts`` a day for a person with an average number of friends.
     """
     people, friends = len(known), known.sum(1).mean()
-    if friends * chance > 1.1 * contacts:
-        raise ValueError("friends already account for more contacts than there are")
     other = (contacts - friends * chance) / (people - 1 - friends)
-    chances = np.where(known, chance, max(other, 0))
+    if other < 0:
+        raise ValueError("friends already account for more contacts than there are")
+    chances = np.where(known, chance, other)
     np.fill_diagonal(chances, 0)
     # Everyone is a group of one here, because a network states chances by group.
     return Network(tuple(map(str, range(people))), np.arange(people), np.ones((DAYS, people), bool), chances)
@@ -126,8 +131,8 @@ class Spread:
     ``days`` has the median and the ends of the middle 95% for each of ``SHARES``, among epidemics that got that far, and
     ``never`` the share that did not. ``infected`` is the average share infected in the end among those that reached the
     first of ``SHARES``, and ``infected_all`` among all. ``rate`` is the early daily growth and ``infects`` the early
-    infections per case, both exact. With several sets of friendships, these are averages, the simulation error is
-    that between sets, and ``sets`` has the lowest and highest infections per case and share infected of any set.
+    infections per case, both exact, and averages over sets of friendships if there are several. ``infected_mcse`` is
+    the simulation error of ``infected``. ``sets`` has the lowest and highest infections per case and share infected of any set.
     """
 
     rate: float
@@ -146,6 +151,21 @@ class Spread:
         return float(np.log(2) / self.rate) if self.rate > 0 else np.inf
 
 
+def average_where(values: Array, counted: Array, unit: Array) -> tuple[float, float]:
+    """Return the average of the values that are counted, and its simulation error. ``unit`` numbers independent units.
+
+    Units differ in how many values count. The average is a ratio of two totals, and the error is that of this ratio,
+    over all units, including those in which nothing counts.
+    """
+    total, number = np.bincount(unit, values * counted), np.bincount(unit, counted)
+    if not number.sum():
+        return np.nan, np.nan
+    average = float(total.sum() / number.sum())
+    if len(number) < 2:
+        return average, np.nan
+    return average, float((total - average * number).std(ddof=1) * len(number) ** 0.5 / number.sum())
+
+
 def simulate(epidemics: Epidemic | Sequence[Epidemic], name: str, repetitions: int, seed: int, workers: int = 1) -> Spread:
     """Draw many epidemics and summarize them. Several epidemics are versions of one setting with other friendships."""
     versions = [epidemics] if isinstance(epidemics, Epidemic) else list(epidemics)
@@ -159,18 +179,18 @@ def simulate(epidemics: Epidemic | Sequence[Epidemic], name: str, repetitions: i
     days = np.array([row.days for row in found])
     took_off = np.isfinite(days[:, 0])
     size, before = np.array([row.infected for row in found]), np.array([row.before_symptoms for row in found])[took_off]
-    # Outbreaks among the same friends are not independent of each other, so compare averages of sets.
     version = np.arange(repetitions) % len(versions)
     by_set = [size[took_off & (version == place)].mean() for place in range(len(versions)) if np.any(took_off & (version == place))]
-    units = by_set if len(versions) > 1 else size[took_off]
+    # Outbreaks among the same friends are not independent of each other, so then a whole set is one unit.
+    infected, error = average_where(size, took_off, version if len(versions) > 1 else np.arange(repetitions))
     infects = [float(row.sum()) for row in early]
     return Spread(
         float(np.mean([early_growth(row) for row in early])),
         float(np.mean(infects)),
         [np.percentile(column[np.isfinite(column)], MIDDLE).tolist() if np.isfinite(column).any() else [np.nan] * 3 for column in days.T],
         np.isnan(days).mean(0).tolist(),
-        float(size[took_off].mean()) if took_off.any() else np.nan,
-        float(np.std(units, ddof=1) / len(units) ** 0.5) if len(units) > 1 else np.nan,
+        infected,
+        error,
         float(size.mean()),
         float(before.mean()) if len(before) else np.nan,
         [[min(infects), max(infects)], [float(min(by_set)), float(max(by_set))] if by_set else [np.nan] * 2],
@@ -258,8 +278,8 @@ def report_experiments(people: int, repetitions: int, seed: int) -> list[Experim
     cells = report_cells(people)
     early = next(iter(cells.values())).epidemic.early().sum(0)
     interval = tuple((early / early.sum()).tolist())
-    # The same distribution, with everyone infected twice as late.
-    slower = tuple(np.repeat(np.array(interval) / 2, 2).tolist())
+    # Everyone infected twice as late: day 1 becomes day 2, day 2 becomes day 4, and nobody is infected in between.
+    slower = tuple(np.ravel([np.zeros(len(interval)), interval], "F").tolist())
     experiments = []
     for latest in (False, True):
         fit = GrowthFit(days=14, latest=True) if latest else GrowthFit()
@@ -268,7 +288,8 @@ def report_experiments(people: int, repetitions: int, seed: int) -> list[Experim
             analyses["infections, right interval"] = Analysis(EarlyInfections(), InfectionsFit(interval, fit))
             analyses["infections, interval twice as long"] = Analysis(EarlyInfections(), InfectionsFit(slower, fit))
         chosen = {name: cell for name, cell in cells.items() if name.startswith("last") == latest}
-        experiments.append(Experiment(chosen, analyses, repetitions, seed))
+        # Every way of reporting then sees the same outbreaks.
+        experiments.append(Experiment(chosen, analyses, repetitions, seed, common_random_numbers=True))
     return experiments
 
 

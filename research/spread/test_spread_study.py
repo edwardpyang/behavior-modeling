@@ -6,7 +6,9 @@ import pytest
 import spread
 from spread import (
     COURSE,
+    DELAY,
     PEOPLE,
+    average_where,
     crowd,
     equal_friends,
     how_long,
@@ -22,7 +24,7 @@ from spread import (
     with_risk,
 )
 
-from socialsim import Epidemic, days_to_reach
+from socialsim import Epidemic, EpidemicCell, InfectionsFit, days_to_reach
 from socialsim.growth import early_growth
 from socialsim.rng import stream
 
@@ -48,9 +50,14 @@ def test_equal_friends_are_equal_and_otherwise_random():
 
 
 def test_random_friends_are_uneven():
-    count = random_friends(2000, 4, np.random.default_rng(1)).sum(1)
-    assert count.mean() == pytest.approx(4, abs=0.2)
-    assert count.var() == pytest.approx(4, rel=0.15)
+    for seed in range(3):
+        known = random_friends(2000, 4, np.random.default_rng(seed))
+        assert np.array_equal(known, known.T)
+        assert not known.diagonal().any()
+        count = known.sum(1)
+        # Exactly four on average, so that only the spread between people differs from equal friends.
+        assert count.mean() == 4
+        assert count.var() == pytest.approx(4, rel=0.15)
 
 
 def test_lasting_pairs_keep_expected_contacts():
@@ -71,7 +78,10 @@ def test_comparisons_hold_equal_what_their_names_say(pairs):
                 continue
             for epidemic in versions:
                 met = epidemic.network.probability.sum(1) if len(epidemic.network.groups) > 1 else np.array([contacts])
-                assert met.mean() == pytest.approx(contacts, rel=0.05)
+                assert met.mean() == pytest.approx(contacts)
+                if "daily" in name:
+                    # Nobody meets anyone but friends.
+                    assert set(np.unique(epidemic.network.probability)) == {0, 1}
                 # Only the setting that says so gives some people more contacts than others.
                 assert (met.std() > 0.5) == ("uneven" in name)
                 if "equal risk" in name:
@@ -128,6 +138,52 @@ def test_summary_of_epidemics_by_hand():
     assert simulate(epidemic, "test", 40, 5, workers=2) == found
 
 
+def test_average_where_by_hand():
+    values, counted = np.array([1.0, 3.0, 5.0, 9.0]), np.array([True, True, True, False])
+    unit = np.array([0, 0, 1, 2])
+    average, error = average_where(values, counted, unit)
+    assert average == 3
+    # Units miss the average by 4 - 6, 5 - 3 and 0 in total, over 3 values that count.
+    assert error == pytest.approx(np.std([-2, 2, 0], ddof=1) * 3**0.5 / 3)
+    assert average_where(values, np.ones(4, bool), np.arange(4)) == pytest.approx((4.5, values.std(ddof=1) / 2))
+    assert np.isnan(average_where(values, np.zeros(4, bool), unit)).all()
+
+
+def test_error_covers_sets_that_succeed_at_different_rates():
+    generator, found = np.random.default_rng(1), []
+    unit = np.arange(600) % 30
+    for _ in range(1500):
+        rate, level = generator.uniform(0, 0.9, 30), generator.normal(0.5, 0.1, 30)
+        found.append(average_where(level[unit] + generator.normal(0, 0.05, 600), np.less(generator.random(600), rate[unit]), unit))
+    averages, errors = np.array(found).T
+    assert errors.mean() == pytest.approx(averages.std(), rel=0.08)
+
+
+def test_reports_are_late_by_three_days_on_average():
+    assert np.dot(DELAY, range(len(DELAY))) == pytest.approx(3, abs=0.05)
+
+
+def test_the_doubled_interval_is_twice_as_long():
+    analyses, means = report_experiments(PEOPLE, 2, 1)[0].analyses, []
+    for name in ("right interval", "interval twice as long"):
+        fit = analyses[f"infections, {name}"].estimator
+        assert isinstance(fit, InfectionsFit)
+        assert sum(fit.interval) == pytest.approx(1)
+        means.append(np.dot(fit.interval, np.arange(1, len(fit.interval) + 1)))
+    assert means[1] == pytest.approx(2 * means[0])
+
+
+def test_reports_see_the_same_outbreaks():
+    early, latest = report_experiments(PEOPLE, 2, 1)
+    seen = []
+    for experiment in (early, latest):
+        assert experiment.common_random_numbers
+        for cell in experiment.cells.values():
+            assert isinstance(cell, EpidemicCell)
+            seen.append(cell.epidemic.draw(stream(1, 0, "draw", "")).infected)
+    assert all(np.array_equal(seen[0], other) for other in seen)
+
+
 def test_sets_of_friendships_are_taken_in_turn():
     small, large = (Epidemic(crowd(100, contacts, days=100), COURSE, 5) for contacts in (3.0, 40.0))
     found = simulate([small, large], "test", 40, 5)
@@ -140,6 +196,10 @@ def test_sets_of_friendships_are_taken_in_turn():
     assert found.sets[0] == [small.early().sum(), large.early().sum()]
     assert found.sets[1][1] == pytest.approx(expected[1])
     assert found.infected > found.infected_all
+    # Outbreaks among the same friends are one unit in the simulation error, which has only two units here.
+    size = np.array([reached((small, large)[number % 2], number) for number in range(40)])
+    assert 0 < (size >= 0.1).sum() < 40
+    assert (found.infected, found.infected_mcse) == pytest.approx(average_where(size, size >= 0.1, np.arange(40) % 2))
 
 
 def test_more_first_cases_are_faster_and_fail_less():

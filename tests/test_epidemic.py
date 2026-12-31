@@ -8,7 +8,8 @@ import pytest
 from scipy import stats
 
 from socialsim import Course, Epidemic, Network, days_to_reach, rng
-from socialsim.epidemic import NEVER, first_infection
+from socialsim.epidemic import NEVER, first_infection, growth_rate
+from socialsim.growth import early_growth
 
 COURSE = Course(incubation_mean=5.8, incubation_shape=3.7, peak=-1, sd=2.2, risk=0.3)
 CHANCE = np.array([[0.05, 0.02], [0.02, 0.06]])
@@ -204,6 +205,48 @@ def test_early_when_friend_counts_differ():
 def test_early_of_people_who_infect_nobody():
     assert Epidemic(network(2, 5, [[1.0]]), COURSE).early().sum() == 0
     assert Epidemic(network(1, 5, [[0.5]]), COURSE).early().sum() == 0
+
+
+def listed(ties, people, **changes):
+    """People in groups of one who meet every day if they are tied, and never otherwise."""
+    met = np.zeros((people, people))
+    for one, other in ties:
+        met[one, other] = met[other, one] = 1
+    return Network(tuple(map(str, range(people))), np.arange(people), np.ones((5, people), bool), met, **changes)
+
+
+WITHOUT_LOOPS = {
+    "two couples": listed([(0, 1), (2, 3)], 4),
+    "a chain": listed([(place, place + 1) for place in range(6)], 7),
+    "one person at the center": listed([(0, other) for other in range(1, 9)], 9),
+    "couples by group": Network(("a", "b"), np.array([0, 0, 1, 1]), np.ones((5, 4), bool), np.eye(2)),
+}
+
+
+@pytest.mark.parametrize("name", WITHOUT_LOOPS)
+@pytest.mark.parametrize("persistence", [0, 0.6])
+@pytest.mark.parametrize("risk", [0.035, 1.0])
+def test_nothing_grows_without_a_loop(name, persistence, risk):
+    """Every line of infections ends. The first of these once searched forever for the rate at which cases fall."""
+    epidemic = Epidemic(replace(WITHOUT_LOOPS[name], persistence=persistence), replace(COURSE, risk=risk))
+    assert not epidemic.early().any()
+    assert np.isnan(early_growth(epidemic.early()))
+
+
+def test_a_single_loop_passes_the_infection_on_to_one_other():
+    ring = [(place, (place + 1) % 9) for place in range(9)]
+    alone = Epidemic(listed(ring, 9), COURSE).early()
+    assert alone.sum() == pytest.approx(always_met(COURSE), rel=1e-6)
+    # Couples beside the ring change nothing: their infections end.
+    assert Epidemic(listed([*ring, (9, 10), (11, 12)], 13), COURSE).early() == pytest.approx(alone, abs=1e-8)
+
+
+@pytest.mark.parametrize("total", [0.5, 1e-4])
+def test_the_search_for_a_falling_rate_ends(total):
+    assert growth_rate(lambda rate: total * np.exp(-5 * rate), total, 1e-12) == pytest.approx(np.log(total) / 5)
+    for never in (lambda rate: 1e-16, lambda rate: np.nan):
+        with pytest.raises(ValueError, match="too few"):
+            growth_rate(never, total, 1e-12)
 
 
 def test_early_with_very_little_risk():

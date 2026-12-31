@@ -53,6 +53,19 @@ def test_windows_by_hand():
     assert window(start=7, days=8, latest=True) is None
 
 
+@pytest.mark.parametrize("day", [0, 3, 12])
+def test_a_missing_day_is_refused_and_not_skipped(day):
+    counts = 5 * np.exp(0.1 * np.arange(30))
+    counts[day] = np.nan
+    for fit in (GrowthFit(), GrowthFit(days=7, latest=True)):
+        with pytest.raises(ValueError, match="missing"):
+            fit(counts)
+    # Days that are not known yet come at the end, and are no gap.
+    counts[day] = 5 * np.exp(0.1 * day)
+    counts[25:] = np.nan
+    assert GrowthFit(days=10)(counts).point == pytest.approx(0.1)
+
+
 @pytest.mark.parametrize("counts", [np.zeros(30), np.r_[12, np.zeros(29)], np.full(30, np.nan), np.r_[np.full(5, 4.0), np.full(25, np.nan)]])
 def test_too_little_data_has_no_estimate(counts):
     assert np.isnan(GrowthFit()(counts).point)

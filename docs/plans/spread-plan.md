@@ -176,6 +176,20 @@ Use the incubation period and timing fitted to published pairs from Guangdong in
 
 An independent review found no error in the model, `early`, the reports or the fits. It found that the first study compared lasting pairs with uneven numbers of friends against a crowd in which everyone was alike, and so changed two things at once. With equal numbers of friends the conclusion turned around. It also found that moving the peak of infectiousness changed infections per case as well, that one random set of friendships was too few, and that seven deliberate mistakes passed the tests. All were corrected, and each of the seven is now caught.
 
+### Second review after building
+
+A review by the repository owner found seven faults. All were reproduced and corrected.
+
+- **`early` could run forever.** With two separate couples, rounding left 1.8e-16 infections per case where the answer is 0, and the search for the rate at which cases fall went to minus infinity. Contacts without a loop now give exactly 0, and the search ends after 20 doublings with an error. In 700 random networks of separate parts none hung, and each grew as fast as its fastest part.
+- **Uneven friendships still differed in two ways.** The ten sets averaged between 3.86 and 4.16 friends, so some had chance meetings and others more contacts. Every set now averages exactly 4.
+- **The interval "twice as long" was 1.9 times as long.** Splitting each day in two moves the average by half a day too little.
+- **The simulation error did not match its estimate.** The estimate counted every outbreak that took off equally, the error counted every set of friendships equally, and sets without one were left out. Both now come from one ratio over all sets.
+- **`GrowthFit` closed up gaps**, so days that were not in a row were fitted as if they were. A missing day is now refused.
+- **Reports are 3.0 days late on average**, and not 2.8.
+- **Rows of the reporting table had their own outbreaks**, although the text said that they shared cases. Now they do.
+
+Each correction was then undone on purpose, 12 ways in all. The tests caught 11. The one that survived gave outbreaks among the same friends separate weight in the error, and a check was added that catches it.
+
 ## Testing strategy
 
 | What                       | Checked against                                                                                                          | Why it is independent                             |

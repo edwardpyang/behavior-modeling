@@ -36,6 +36,9 @@ class GrowthFit:
     The window starts on the day when the counts so far reach ``start``. With ``latest`` it is the last ``days`` days in
     the records. There is no estimate if the counts never reach ``start`` or the window does not fit.
 
+    NaN at the end means days that are not known yet. A missing day before that is refused, because leaving it out would
+    move later days, and counting it as 0 would make cases up.
+
     Counts may vary more than Poisson counts do. The error allows for that, but takes days as independent, which they are
     not in an outbreak. The p-value tests whether cases neither grow nor shrink.
     """
@@ -50,8 +53,11 @@ class GrowthFit:
             raise ValueError("start must be at least 1, and days at least 3")
 
     def window(self, counts: Array) -> Array | None:
-        """Return the counts to fit, or None if there are not enough."""
-        known = counts[~np.isnan(counts)]
+        """Return the counts to fit, one for each day in a row, or None if there are not enough."""
+        missing = np.isnan(counts)
+        known = counts[: len(counts) - int(missing[::-1].argmin())] if not missing.all() else counts[:0]
+        if np.isnan(known).any():
+            raise ValueError("a day is missing among the counts; use the days after it or supply its count")
         total = known.cumsum()
         if not len(known) or total[-1] < self.start:
             return None

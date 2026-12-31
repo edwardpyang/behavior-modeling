@@ -18,6 +18,7 @@ LOST = 1e-9  # Largest part of a course that may be left out.
 MAX_COURSE = 200  # Days.
 MAX_KINDS = 2_000  # Kinds of people who differ in group or activity.
 TABLE = 2_000_000  # Largest table of chances to keep between cases.
+DOUBLINGS = 20  # Of a daily rate of 1%, in the search for how fast cases fall.
 ROUNDS, SETTLED = 20_000, 1e-10  # For the make-up of cases during early growth.
 
 
@@ -118,9 +119,27 @@ def growth_rate(cases: Callable[[float], float], total: float, precision: float)
     if edge < 0:
         # Go down in steps, because discounting by the full edge could overflow.
         end = -0.01
-        while cases(end) < 1:
+        now = cases(end)
+        for _ in range(DOUBLINGS):
+            if now >= 1:
+                break
             end *= 2
+            now = cases(end)
+        if not 1 <= now < np.inf:
+            raise ValueError(f"infections per case of {total:.1e} are too few to work out how fast cases fall")
     return float(root_scalar(lambda rate: cases(rate) - 1, bracket=sorted((-1e-6 if edge >= 0 else 0.0, end)), xtol=precision).root)
+
+
+def _has_loop(others: Array) -> bool:
+    """Say whether an infection can go on forever without returning to its source, given how many people each kind can meet, [K, K]."""
+    # Set aside everyone who can meet at most one of the rest, again and again. Only a network without loops empties.
+    left = np.ones(len(others), bool)
+    while left.any():
+        ends = left & (others[:, left].sum(1) <= 1)
+        if not ends.any():
+            return True
+        left &= ~ends
+    return False
 
 
 class EpidemicDraw(NamedTuple):
@@ -240,6 +259,9 @@ class Epidemic:
         This is exact if the people whom a case meets have not met other cases. That holds if every group is large and
         circles of contacts do not overlap. A small group that meets nobody else, but meets often, can set the answer
         although it would soon run out of people.
+
+        It is 0 if contacts form no loop, as with separate couples or a chain of people. Every line of infections then
+        ends, however great the risk, and there is no growth.
         """
         return self._early
 
@@ -261,6 +283,9 @@ class Epidemic:
         terms = np.linalg.solve(np.polynomial.chebyshev.chebvander(node, degree), by_day.reshape(-1, degree + 1).T).T
         # People of each kind whom a person could meet, without that person.
         others = count - np.eye(count.size)
+
+        if not _has_loop(np.where(chance > 0, others, 0)) or not risk.any():
+            return np.zeros((2, degree))
 
         def exposed(cases: Array) -> Array:
             """Return pairs of a case and someone it could infect, by kind, from cases by kind of infector and own kind."""
@@ -284,8 +309,8 @@ class Epidemic:
                     return factor, cases
             raise ValueError("early growth did not settle; groups that hardly meet may spread the infection equally fast, so ask about each alone")
 
-        start = others * count[:, None]
-        total, cases = grow(0, start / start.sum()) if start.any() else (0.0, start)
+        start = np.where(chance > 0, others * count[:, None], 0)
+        total, cases = grow(0, start / start.sum())
         if not total > 0:
             return np.zeros((2, degree))
         growth = growth_rate(lambda rate: grow(rate, cases)[0], total, 1e-10)

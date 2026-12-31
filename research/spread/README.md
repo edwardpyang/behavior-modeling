@@ -41,21 +41,21 @@ There are 400 people with 4 contacts a day, and 5 of them start it. Pairs can me
 | Often repeat yesterday       |                1.50 |      7.8 days |                 59% |          49 |               10% |
 | Regulars on half of the days |                1.38 |     10.0 days |                 57% |          56 |               19% |
 | The same 4 daily             |                1.02 |      219 days |                 26% |          91 |               99% |
-| About 4 daily, more for some |                1.37 |     10.0 days |                 49% |          61 |               50% |
+| About 4 daily, more for some |                1.34 |     10.7 days |                 47% |          64 |               59% |
 | **Equal early growth**       |                     |               |                     |             |                   |
 | Often repeat yesterday       |                1.60 |      6.7 days |                 65% |          41 |                2% |
 | Regulars on half of the days |                1.59 |      6.7 days |                 72% |          37 |                0% |
 | The same 4 daily             |                1.53 |      6.7 days |                 87% |          31 |                0% |
-| About 4 daily, more for some |                1.56 |      6.7 days |                 63% |          41 |                3% |
+| About 4 daily, more for some |                1.56 |      6.7 days |                 64% |          40 |                3% |
 
 - **At equal risk, meeting the same people slows an infection down, and can almost stop it.** A second contact with someone who is already infected does nothing, and one of the four infected them in the first place.
 - **At equal early growth, it is the other way round.** The same 4 people daily then give a *larger* and *faster* epidemic: 87% infected and not 65%, and half of all people after 31 days and not 41. Equal growth takes a riskier infection there. So early growth alone does not say how an epidemic goes on.
-- **Uneven numbers of friends hide both effects.** In the last row of each block people have 4 friends on average, and between none and 12. Nothing else differs from the row with exactly 4. This row was the only one in the first version of this page, which therefore said that equal growth leaves almost no difference.
+- **Uneven numbers of friends hide both effects.** In the last row of each block people have 4 friends on average, and between none and 13. Nothing else differs from the row with exactly 4. This row was the only one in the first version of this page, which therefore said that equal growth leaves almost no difference.
 - **It matters less when people have many contacts.** With 10 a day, the same 10 people daily give 1.35 infections per case and 56% infected at equal risk, and 73% at equal growth.
 
 So "do people meet the same others?" has no single answer. It depends on what is held equal, and on how evenly friends are spread. A [2025 preprint](https://arxiv.org/abs/2507.10257) also finds larger epidemics from frequent contacts at equal growth. Its model differs, with homes, schools and workplaces.
 
-Infected in the end and days are for outbreaks that reached 10% and 50%. Where pairs last, each row averages 10 random sets of friendships. With equal numbers of friends, the sets agree within about two points. With uneven numbers they range from 45% to 54% at equal risk.
+Infected in the end and days are for outbreaks that reached 10% and 50%. Where pairs last, each row averages 10 random sets of friendships. With equal numbers of friends, the sets agree within about two points. With uneven numbers they range from 45% to 48% at equal risk, and from 61% to 67% at equal growth.
 
 ## Staying home after symptoms
 
@@ -81,19 +81,19 @@ The usual method fits a straight line to the logarithm of daily counts. Here it 
 
 | Records                              | Unlimited records | 2,000 people | 100,000 people | Interval holds the truth, 2,000 | 100,000 |
 | ------------------------------------ | ----------------: | -----------: | -------------: | ------------------------------: | ------: |
-| Every case at once                   |             10.9% |         8.9% |          10.1% |                             72% |     81% |
-| 30% of cases, 2.8 days late          |             10.9% |         7.5% |          10.1% |                             63% |     91% |
-| Share reported rises from 10% to 40% |             13.6% |         9.3% |          13.2% |                             82% |     72% |
-| Last 14 days, by day of report       |             10.9% |         7.6% |          11.4% |                             83% |     95% |
-| Last 14 days, by day of symptoms     |             −1.0% |        −3.4% |          −0.4% |                              2% |     13% |
+| Every case at once                   |             10.9% |         8.8% |          10.2% |                             71% |     81% |
+| 30% of cases, 3.0 days late          |             10.9% |         7.3% |           9.8% |                             64% |     94% |
+| Share reported rises from 10% to 40% |             13.6% |         9.2% |          12.6% |                             82% |     84% |
+| Last 14 days, by day of report       |             10.9% |         7.5% |          11.1% |                             83% |     93% |
+| Last 14 days, by day of symptoms     |             −1.0% |        −3.5% |          −0.8% |                              1% |     11% |
 
-Averages are from 1,000 outbreaks, or 100 among 100,000 people.
+Averages are from 1,000 outbreaks, or 100 among 100,000 people. In a column, all rows see the same outbreaks, so they differ only in what was reported and how it was fitted.
 
 - **Counting recent cases by day of symptoms can hide an outbreak.** Cases double every 6.7 days, and the counts seem to fall, because late reports are still missing. Counting the same cases by day of report avoids this.
-- **Missing a constant share of cases does not bias growth in a large population.** In a small one the tenth report comes later, when more people have been infected already, and most of the extra shortfall comes from that. A share that rises looks like faster spread.
+- **Missing a constant share of cases does not bias growth by itself**, as unlimited records show. In 2,000 people the tenth report comes later, when more people have been infected already, and most of the extra shortfall comes from that. A share that rises looks like faster spread.
 - **Small populations run out of people**, so growth over three weeks falls short of early growth. No reporting is at fault.
 - **The usual interval holds the truth too rarely**, even for complete counts among 100,000 people: 81% and not 95%. It takes days as independent, which they are not in an outbreak. In the small population, people running out adds to this.
-- **Counts cannot say how many people a case infects.** That needs an assumed time between infections. The right one gives 1.62 from unlimited records. One that is twice as long gives 2.28 from the same counts.
+- **Counts cannot say how many people a case infects.** That needs an assumed time between infections. The right one gives 1.62 from unlimited records. One that is twice as long gives 2.41 from the same counts.
 
 ## Limits
 

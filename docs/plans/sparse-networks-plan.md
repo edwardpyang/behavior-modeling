@@ -11,6 +11,7 @@ Implement an opt-in NumPy sampler for sparse social contacts, preserving the pro
 - Keep dense `Network` as the default and replay reference. Use `SparseNetwork` explicitly. Keep NumPy and SciPy as the only runtime dependencies.
 - Own the weighted proposal sampler and the temporal model. Keep graph-tool as an optional external comparison for synthetic benchmarks. No graph-tool installation, global seeding or native import belongs in the library.
 - Defer automatic selection, a backend registry, native builds, GPU transfers and changes to the recording kernel. Profile each stage first. Work independently of the [contact network plan](contact-networks-plan.md)'s external data audit and forecasts.
+- `Epidemic` will not get faster from this. It never calls `Network.draw`, because it draws only pairs with an infected person. It uses `Network.chance`, whose results must stay the same.
 
 ### Earlier prototype measurements
 
@@ -148,7 +149,7 @@ Each milestone ends with `make check`. Run affected network tests separately aft
 
 ### Milestone 1. Preserve the reference and define the boundary
 
-Freeze dense output, generator state and manifests. Share the probability helper and define the whole-history adapter. Keep the new path internal until validated.
+Freeze dense output, generator state and manifests. Use `Network.chance` for the chance of a contact between two people; it is the shared probability helper. Do not write a second one. Define the whole-history adapter. Keep the new path internal until validated.
 
 **Exit check.** Use a test sampler to verify a single call for a full history, noncontiguous input handling, input immutability, key byte order and output ownership. Exercise empty results, repeated pairs, unsorted edges, absent endpoints and unequal lengths. Check dense fixtures, manifest checksums, invalid block sizes and overflow guards. Run `make check`.
 
