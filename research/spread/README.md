@@ -7,7 +7,7 @@ It depends on chance, on who starts it, on how often people meet and on whom the
 ## Reproduce
 
 ```bash
-make study-spread   # about ten minutes on two cores
+make study-spread   # up to 25 minutes on two cores
 ```
 
 ## How long it takes
