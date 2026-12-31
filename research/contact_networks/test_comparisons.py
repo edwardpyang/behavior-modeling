@@ -23,7 +23,7 @@ from comparisons import (
     with_same_totals,
 )
 
-from socialsim import Network, Pipeline, Reporting, SameGroupShare
+from socialsim import AgentEngine, Cell, Network, Pipeline, Reporting, SameGroupShare
 from socialsim.rng import stream
 
 # 20 people in each of four groups, by hand.
@@ -92,6 +92,17 @@ def test_every_model_has_the_same_expected_records():
         for cell in cells.values():
             assert cell.recorded() == pytest.approx(kept * even_network().expected())
             assert SameGroupShare().value(cell.recorded(), cell.groups) == pytest.approx(TRUE_SHARE)
+
+
+def test_engines_repeat_the_side_that_their_name_says():
+    engines = {
+        name: cell.engine for name, cell in engine_cells(Pipeline()).items() if isinstance(cell, Cell) and isinstance(cell.engine, AgentEngine)
+    }
+    assert len(engines) == 8
+    for name, engine in engines.items():
+        assert name.startswith(f"repeat {engine.persistent}s")
+        assert name.endswith(f"habit {engine.habit}")
+        assert ("uneven" in name) == (engine.concentration < 1)
 
 
 def test_uneven_activity_misleads_only_when_the_people_are_new():

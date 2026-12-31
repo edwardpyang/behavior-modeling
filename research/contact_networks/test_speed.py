@@ -1,3 +1,4 @@
+import time
 import tracemalloc
 
 import numpy as np
@@ -39,7 +40,10 @@ def test_every_model_does_the_same_task(by_day):
 
 
 def test_a_whole_study_reports_minutes():
-    assert 0 < run_study(Case(20, 4), 5, 1) < 1
+    start = time.perf_counter()
+    minutes = run_study(Case(20, 4), 40, 1)
+    seconds = time.perf_counter() - start
+    assert seconds / 10 < 60 * minutes < seconds
 
 
 def test_command_line_output(capsys, monkeypatch):

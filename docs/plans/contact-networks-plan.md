@@ -282,6 +282,10 @@ The six false-positive rates in milestone 3 were reproduced within simulation er
 
 Two things were not expected. Losing whole person-days made no measurable difference to the naive interval, compared with losing as many contacts one by one. And uneven activity alone raised the share of pairs that meet again from 8% to 27%, with no persistence.
 
+### Testing the tests
+
+42 deliberate mistakes were made one at a time in the library and the study, and the new tests run against each. They caught 40, including swapping the persistence formula, counting contacts twice, letting visibility change who meets, ignoring absence, and starting pairs afresh after a day without records. Two in the study survived at first: engines that always repeated the same side, and a time in the wrong unit. Each now has a test that catches it.
+
 ## Testing strategy
 
 Use closed-form checks independent of the implementation and exact enumeration for tiny networks. For each stochastic check preselect seeds and repetition counts. Compare the mean to the analytic target within five Monte Carlo standard errors, with an explicit numerical tolerance for deterministic cases. For synthetic probability checks, pool eligible counts and use independent repetitions as sampling units. For the held-out forecast score, weight valid days equally as specified in milestone 5. Report denominators, simulation error for every estimated bias and rejection rate, and the number of undefined results.
