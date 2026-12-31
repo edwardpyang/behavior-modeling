@@ -5,7 +5,7 @@ A study of the Delta outbreak in Guangdong, China, in May and June 2021 reported
 ## Reproduce
 
 ```bash
-make study-presymptomatic PAIRS=/path/outside/this/repository/delta.csv   # about twenty minutes
+make study-presymptomatic PAIRS=/path/outside/this/repository/delta.csv   # about ten minutes
 ```
 
 The authors publish their pairs in [a repository](https://github.com/XinHKU/Delta-variant) as `dataset/delta.csv`, with no license, so the rows are not here. This page gives totals only. They come from commit `226e97c`, and the file's SHA-256 starts with `93a2b9f7a33b`. Without `PAIRS`, the study runs on a **made-up** outbreak and prints different numbers.

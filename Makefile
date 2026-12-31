@@ -51,7 +51,7 @@ study-covid-contacts:
 study-superspreading:
 	uv run python research/superspreading/superspreading.py --workers $(WORKERS)
 
-# About twenty minutes. Without PAIRS, a copy of the published file, it uses a made-up outbreak.
+# About ten minutes. Without PAIRS, a copy of the published file, it uses a made-up outbreak.
 study-presymptomatic:
 	uv run python research/presymptomatic/presymptomatic.py --workers $(WORKERS) $(if $(PAIRS),--pairs $(PAIRS))
 
