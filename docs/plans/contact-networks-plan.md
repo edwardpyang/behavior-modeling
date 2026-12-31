@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 and 2 are built.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 3 are built.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -118,7 +118,7 @@ Use three invented fixtures to test observation independently of the estimator.
 
 **Exit check.** Perfect recording preserves the edge list. Check marginal means and the joint outcomes above. Changing only visibility must leave the entire latent history unchanged for the same seed. Verify that the masks belong to the same draw as the edges. Run `make check`.
 
-### 3. Compare engines and test identifiability
+### 3. Compare engines and test identifiability ✅
 
 Implement the mixing estimator and graph summaries. Use the current runner unchanged. Compare complete observation, independent pair loss, correlated person-day loss and whole-day gaps. Report both unconditional failure counts and bias among successful repetitions. Keep an independent-edge interval only as an explicitly labeled benchmark. Use independent simulation replicates for Monte Carlo uncertainty.
 
@@ -250,6 +250,24 @@ In the second world, the earlier draft’s score was the error in the return fra
 - **`summarize_edges` came in milestone 2**, because two of the three fixtures there need recurrence.
 - **Unknown availability waits for milestone 5.** Milestone 2 asks the study reader to keep it apart from known absence, but that reader is built in milestone 5. Until then `summarize_edges` refuses schedules and visibility that are not True or False.
 - **The summary has six entries:** `degree`, `contacts`, `same_group_share`, `prior`, `returned` and `repeat_share`. The eligible prior contacts are `prior`. NaN means that the records cannot say.
+- **The preference fixture is in `benchmark.py` only.** Its groups differ from those of the matched comparison, so its rates could not be compared with the others. It answers what the table of models asks of it: whether repeated group choices look like repeated pairs.
+- **"Daily shares" are the share on one day.** One day shows whether dependence between days matters. An average of daily shares would be another question.
+- **The baseline for new people is calculated, not simulated.** An integral over two random weights gives the average chance exactly, so no set of people has to be drawn to calibrate it.
+
+### What the comparisons found
+
+The six false-positive rates in milestone 3 were reproduced within simulation error, with new code and other random numbers, from 4,000 repetitions each (±1.5 points or less):
+
+| Setting                                                | Planned | Built |
+| ------------------------------------------------------ | ------: | ----: |
+| Even activity, h = 0                                   |    4.8% |  4.0% |
+| Uneven activity, frozen roster, h = 0                  |    2.5% |  2.7% |
+| Uneven activity, new people, totals matched each time  |    1.5% |  2.2% |
+| Uneven activity, new people, baseline fixed in advance |   37.8% | 38.3% |
+| Even activity, h = 0.64                                |   30.7% | 31.0% |
+| Uneven activity, frozen roster, h = 0.64               |   23.7% | 25.6% |
+
+Two things were not expected. Losing whole person-days made no measurable difference to the naive interval, compared with losing as many contacts one by one. And uneven activity alone raised the share of pairs that meet again from 8% to 27%, with no persistence.
 
 ## Testing strategy
 

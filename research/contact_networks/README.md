@@ -1,0 +1,113 @@
+# What does knowing both people in a contact add?
+
+Records of contacts can say which groups met, which person met someone, or which two people met. This study asks what each level adds, in worlds whose truth is known.
+
+**All numbers are made up.** They show what could happen, and not what did in any real place. The question is always the share of contacts within a group.
+
+## Reproduce
+
+```bash
+uv run python research/contact_networks/comparisons.py --repetitions 4000 --workers 2   # about two minutes on two cores
+uv run python research/contact_networks/benchmark.py                                    # a few seconds
+```
+
+## Contacts that repeat make the usual interval too narrow
+
+There are 80 people in four groups on 14 days. Two people meet on a day with a chance of 12% within a group and 3% between groups, so 55.9% of contacts are within a group. Every model below has exactly these expected contacts. The table shows how often a 95% interval that takes contacts as independent misses the true share. It should be 5%.
+
+| Model                                         | All 14 days | One day |
+| --------------------------------------------- | ----------: | ------: |
+| Independent events between groups             |        4.8% |    4.9% |
+| Repeat actors, no habit                       |        5.1% |    5.3% |
+| Repeat actors, uneven activity, no habit      |        5.1% |    4.9% |
+| Repeat actors, habit 0.8                      |       65.3% |   20.1% |
+| Repeat actors, uneven activity, habit 0.8     |       79.1% |   35.9% |
+| Network, no persistence                       |        4.2% |    4.5% |
+| Network, uneven activity, no persistence      |        2.1% |    2.4% |
+| Network, persistence 0.64                     |       30.0% |    3.3% |
+| Network, uneven activity and persistence 0.64 |       23.3% |    2.7% |
+
+These are from 4,000 simulated datasets each, with a simulation error of at most ±1.5 points (95%). None failed to give an estimate. Repeat targets gave nearly the same rates as repeat actors.
+
+- **Pairs that keep meeting raise the rate from 4.2% to 30.0%.** Nothing else differs between those two networks, so persistence is the cause. On a single day it does no harm, because a pair is then counted once.
+- **Habits do harm even on one day**, because one person has several events in it that resemble each other.
+- **The estimates are not biased.** No average error was larger than simulation error. Only the intervals are wrong.
+- **Losing a random 20% of contacts changes little.** The rates with persistence fall by 2 to 3 points.
+- **A network without persistence stays a little below 5%.** A pair can meet only once a day, so its contacts vary less than independent events do.
+
+Do not read the gap between the habit and network rows as the value of knowing both people. The models also differ in how many events a pair can have, and in how strong their dependence is.
+
+## Uneven activity is harmless only for the same people
+
+| Setting                                                        | Interval misses the truth |
+| -------------------------------------------------------------- | ------------------------: |
+| Even activity                                                  |                      4.0% |
+| Uneven activity, the same people every time                    |                      2.7% |
+| Uneven activity, new people, totals matched again for each set |                      2.2% |
+| **Uneven activity, new people, chances fixed in advance**      |                 **38.3%** |
+| Even activity, persistence 0.64                                |                     31.0% |
+| Uneven activity, the same people every time, persistence 0.64  |                     25.6% |
+
+The simulation error is again at most ±1.5 points. The networks with the same people are also in the first table, drawn again here. The last row shows chance at work: 23.3% there and 25.6% here. A longer run of 20,000 datasets gave 25.0% (±0.6).
+
+If the same people appear in every repetition, their chances of meeting are fixed, and very likely or unlikely contacts vary *less* than average ones. That asks about these 80 people only. A study that wants to speak about people in general has to allow for having drawn others. Then a few very active people move the share, and the interval misses the truth in 38.3% of datasets. Matching the totals again for each set of people hides this.
+
+The share is also slightly too high with new people: +0.015 on the logit scale (±0.003), which is significant and small.
+
+## Loss biases the share when it is unequal
+
+| What is lost                           | Recorded share | Interval misses the truth, all days |
+| -------------------------------------- | -------------: | ----------------------------------: |
+| Nothing                                |          55.9% |                                4.1% |
+| Each contact, kept with chance 0.64    |          55.9% |                                4.2% |
+| Each person, seen on 80% of days       |          55.9% |                                4.1% |
+| Three whole days                       |          55.9% |                                4.8% |
+| People of group A, seen on 40% of days |          58.8% |                               69.6% |
+| Half of contacts within groups         |          38.8% |                              100.0% |
+
+The true share is 55.9% in every row. In the last two, more data would not help: the bias is in the records, and what is left after removing it is no larger than simulation error.
+
+Missing a person for a whole day loses all of their contacts at once. Here that made no measurable difference to the interval compared with losing the same number of contacts one by one.
+
+**Small networks often give no answer.** With 12 people, 1,478 of 4,000 datasets had no estimate for a single day even when everything was recorded, because all contacts or none were within a group. When each person was seen on 40% of days it was 3,734. The rest are an unusual selection, so do not read their averages as if nothing had failed.
+
+## What only a network can say
+
+| Network                           | Daily contacts per person | Spread between people | Pairs that meet again the next day |
+| --------------------------------- | ------------------------: | --------------------: | ---------------------------------: |
+| Even activity                     |                      4.08 |                  0.02 |                               8.1% |
+| Even activity, persistence 0.64   |                      4.08 |                  0.05 |                              66.8% |
+| Uneven activity                   |                      4.08 |                  4.05 |                              27.5% |
+| Uneven activity, persistence 0.64 |                      4.09 |                  4.06 |                              73.8% |
+
+All four have the same expected contacts between groups. **Pairs met again more than three times as often when activity was uneven, although no pair had any memory.** Two active people meet often on any day. A high share of returning pairs is therefore not evidence of stable relationships.
+
+## Different worlds, same records
+
+**Fewer contacts or fewer records.** In one network, two people of group A meet with a chance of 0.2 and every contact is recorded. In another the chance is 0.4 and half are recorded. The records have the same distribution, so no amount of them can tell the two apart. The true same-group shares are 25% and 40%.
+
+**Why the same pairs meet again.** Each row gives another reason. In all of them half of the pairs meet on any day.
+
+| Reason                                       | Meet after a contact | Meet after two in a row | One person meets both of two members of a group |
+| -------------------------------------------- | -------------------: | ----------------------: | ----------------------------------------------: |
+| Pairs repeat what they did, persistence 0.64 |                82.0% |                   82.0% |                                           25.0% |
+| Pairs differ, with chances of 0.1 or 0.9     |                82.0% |                   89.0% |                                           25.0% |
+| People prefer one of two groups              |                82.0% |                   89.0% |                                           41.0% |
+| People prefer a group, and pairs repeat      |                93.5% |                   94.3% |                                           41.0% |
+
+These are calculated exactly, and 2,000 simulated datasets agree with them to within ±0.1 point.
+
+- **Two days cannot separate the first three.** They agree on the whole two-day history.
+- **Three days separate persistence from lasting differences between pairs.**
+- **Knowing whom each person met on one day** separates a taste for a group from differences between pairs.
+
+This separates these examples. It does not identify the reason in real records, where other reasons and unequal recording can produce the same figures.
+
+`AgentEngine` can produce the taste for a group, but not name the second person. With a habit of 0.8, a person's first two events are with the same group in 81.9% of cases (±0.3, exactly 82%), and in 50.2% with no habit (exactly 50%).
+
+## Limits
+
+- The rates depend on the made-up sizes and chances. They show how large the problem can be, not how large it is anywhere.
+- "Uneven activity, the same people" is about one random set of 80 people. Another set would give another rate.
+- People are always present here. The library also handles absences.
+- Contacts have no order within a day, no duration, and no effect on each other. There is no limit on a person's contacts.

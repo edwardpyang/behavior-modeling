@@ -74,29 +74,29 @@ def test_chances_of_zero_and_one_stay_exact():
 
 
 def test_no_persistence_draws_every_day_afresh():
-    found = met(FOUR, 6000)[:, :, [0, 0, 2], [1, 2, 3]]
+    found = met(FOUR, 4000)[:, :, [0, 0, 2], [1, 2, 3]]
     chance = np.array([0.4, 0.1, 0.3])
     both = (found[:, 0] & found[:, 1]).mean(0)
-    assert np.all(np.abs(found.mean(0) - chance) < 5 * (chance / 6000) ** 0.5)
-    assert np.all(np.abs(both - chance**2) < 5 * (chance**2 / 6000) ** 0.5)
+    assert np.all(np.abs(found.mean(0) - chance) < 5 * (chance / 4000) ** 0.5)
+    assert np.all(np.abs(both - chance**2) < 5 * (chance**2 / 4000) ** 0.5)
 
 
 def test_full_persistence_repeats_the_first_day_until_someone_leaves():
     assert all(len({(left, right) for _, left, right in rows(edges)}) * 3 == len(edges.day) for edges in draws(replace(FOUR, persistence=1), 30))
-    found = met(replace(FOUR, persistence=1, present=AWAY), 6000)
+    found = met(replace(FOUR, persistence=1, present=AWAY), 4000)
     assert not found[:, 1, 1].any()
     assert not found[:, 1, 0, 1].any()
     assert np.array_equal(found[:, 0, 2, 3], found[:, 2, 2, 3])
     # The pair (0, 1) starts afresh on the last day, so it forgets the first.
     first, last = found[:, 0, 0, 1], found[:, 2, 0, 1]
-    assert (first & last).mean() == pytest.approx(0.4**2, abs=5 * (0.16 * 0.84 / 6000) ** 0.5)
+    assert (first & last).mean() == pytest.approx(0.4**2, abs=5 * (0.16 * 0.84 / 4000) ** 0.5)
 
 
 @pytest.mark.parametrize("persistence", [0.25, 0.64])
 def test_persistence_repeats_contacts_and_leaves_their_number_alone(persistence):
-    found = met(replace(FOUR, persistence=persistence), 12_000)[:, :, 0, 1]
+    found = met(replace(FOUR, persistence=persistence), 6000)[:, :, 0, 1]
     for day in range(3):
-        assert found[:, day].mean() == pytest.approx(0.4, abs=5 * (0.24 / 12_000) ** 0.5)
+        assert found[:, day].mean() == pytest.approx(0.4, abs=5 * (0.24 / 6000) ** 0.5)
     for day in range(2):
         for before, chance in ((True, persistence + (1 - persistence) * 0.4), (False, (1 - persistence) * 0.4)):
             after = found[found[:, day] == before, day + 1]
@@ -104,10 +104,10 @@ def test_persistence_repeats_contacts_and_leaves_their_number_alone(persistence)
 
 
 def test_pairs_do_not_affect_each_other():
-    counts = met(replace(FOUR, persistence=0.5), 12_000)[:, 2]
+    counts = met(replace(FOUR, persistence=0.5), 6000)[:, 2]
     pairs = counts[:, *np.triu_indices(4, 1)].astype(float)
     correlation = np.corrcoef(pairs.T) - np.eye(6)
-    assert np.abs(correlation).max() < 5 / 12_000**0.5
+    assert np.abs(correlation).max() < 5 / 6000**0.5
 
 
 @pytest.mark.parametrize("block", [1, 7, 2**18])

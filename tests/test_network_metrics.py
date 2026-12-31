@@ -1,8 +1,10 @@
 import numpy as np
 import pytest
 
-from socialsim.network import DailyEdges
-from socialsim.network_metrics import summarize_edges
+from socialsim import Analysis, Cell, Experiment, Fractions, Groups, OddsRatio, Pipeline, Rate, Reporting, Scale, World, standardized
+from socialsim.network import DailyEdges, Network
+from socialsim.network_metrics import SameGroupShare, pooled_share, summarize_edges
+from socialsim.network_observation import NetworkCell
 
 GROUP = np.array([0, 0, 1, 1])
 SEEN = np.ones((3, 4), bool)
@@ -82,3 +84,76 @@ def test_summaries_need_known_and_matching_schedules(changed, message):
     given = {"group": GROUP, "present": SEEN, "visible": SEEN, "valid_day": VALID} | changed
     with pytest.raises(ValueError, match=message):
         summarize_edges(edges((0, 0, 1)), **given)
+
+
+SIDES = Groups(("a", "b"), ("a", "b"))
+COUNTS = np.array([[[3, 1], [1, 5]], [[0, 0.5], [0.5, 1]]])
+QUESTION = SameGroupShare()
+
+
+def small_cell(**changes):
+    """Six people in two groups on two days, who rarely meet."""
+    network = Network(("a", "b"), np.array([0, 0, 0, 1, 1, 1]), np.ones((2, 6), bool), np.array([[0.2, 0.05], [0.05, 0.2]]), **changes)
+    return NetworkCell(network, np.ones((2, 6)), Pipeline((Reporting(np.array([[0.5, 1], [1, 0.5]])),)))
+
+
+def test_the_share_pools_days_by_their_contacts():
+    # 8 of 10 contacts, then 1 of 2. The average of the days would be 0.65.
+    assert QUESTION.value(COUNTS, SIDES) == pytest.approx(9 / 12)
+    found = QUESTION.estimator(QUESTION.tables(COUNTS, SIDES))
+    assert found.value == pytest.approx(9 / 12)
+    assert found.scale == QUESTION.scale == Scale.LOGIT
+    assert np.isnan([found.se, found.p]).all()
+
+
+def test_halves_are_not_counted_as_contacts():
+    """Twelve contacts give the error of twelve, not of the entries that they are split over."""
+    fractions = QUESTION.tables(COUNTS, SIDES)
+    assert fractions.out_of.item() == 12
+    assert standardized(fractions).se == pytest.approx((12 * 0.75 * 0.25) ** -0.5)
+
+
+@pytest.mark.parametrize(("counts", "share"), [(np.zeros((1, 2, 2)), np.nan), (np.eye(2)[None], 1), (1 - np.eye(2)[None], 0)])
+def test_the_ends_have_a_share_and_no_estimate(counts, share):
+    assert QUESTION.value(counts, SIDES) == pytest.approx(share, nan_ok=True)
+    assert np.isnan(pooled_share(QUESTION.tables(counts, SIDES)).point)
+
+
+def test_the_share_needs_the_same_groups_on_both_sides():
+    with pytest.raises(TypeError, match="same groups"):
+        QUESTION.value(COUNTS, Groups(("a", "b"), ("b", "a")))
+    with pytest.raises(TypeError, match="same groups"):
+        QUESTION.value(COUNTS[0], SIDES)
+
+
+def test_the_estimator_needs_one_share():
+    rate = Rate("a", np.array([5.0, 5.0]))
+    for wrong in (rate.tables(COUNTS, SIDES), Fractions(np.ones((1, 2)), np.ones((1, 2)), np.ones(1), True)):
+        with pytest.raises(TypeError, match="one share"):
+            pooled_share(wrong)
+    with pytest.raises(TypeError, match="one share"):
+        Analysis(OddsRatio("a", "b"), pooled_share).estimate(COUNTS, SIDES)
+
+
+def test_the_runner_scores_a_network():
+    cell = small_cell(persistence=0.5)
+    analyses = {"share": Analysis(QUESTION), "naive": Analysis(QUESTION, standardized)}
+    results = Experiment({"small": cell}, analyses, 600, seed=1).run()
+    share, naive = results.summary()
+    assert share.measure == "same-group share"
+    assert share.truth == pytest.approx(1.2 / 1.65)
+    assert share.recorded == pytest.approx(0.6 / 1.05)
+    # Many draws hold no contact, or only one kind. They are counted, and the rest have no error and no p-value.
+    assert share.failed == naive.failed > 200
+    assert share.no_error == 600 - share.failed
+    assert np.isnan(share.coverage)
+    assert np.isnan(share.rejection)
+    assert np.isnan(naive.rejection)
+    assert 0 < naive.coverage < 1
+    assert np.array_equal(results.estimates["small", "share"][:, 0], results.estimates["small", "naive"][:, 0], equal_nan=True)
+
+
+def test_the_share_works_for_events_between_groups_too():
+    world = World.create(["a", "b"], 10, [0.5, 0.5], [0.5, 0.5], affinity=np.array([[3, 1], [1, 3]]))
+    cell = Cell(world)
+    assert QUESTION.value(cell.truth(), cell.groups) == pytest.approx(0.75)
