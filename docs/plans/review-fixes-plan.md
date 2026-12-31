@@ -1,6 +1,6 @@
 # Fixes from an outside review
 
-**Status:** ⏳ Partially implemented (2026-12-30). Items 1 to 4 are done. Item 5 is not started.
+**Status:** ✅ Completed (2026-12-30). All five items are done.
 
 _Original status: 📋 Not started (2026-12-30)._
 
@@ -22,7 +22,7 @@ Out: models of perception, persistent people on both sides, encounters, networks
 | ✅  | 2. "Loss on one side cancels from an odds ratio" is stated too broadly        | The condition is stated wherever the claim is made, and the counterexample is a test               |
 | ✅  | 3. The referrals study says that more data could never separate two causes    | It shows a pair that differs slightly and a pair that is exactly the same                          |
 | ✅  | 4. An undefined truth is scored as 0% coverage                                | Bias and coverage are undefined too, and missing errors and p-values are counted apart             |
-| 📋  | 5. The COVID-19 study calls exposures contacts, and trusts a p-value too much | The wording matches the source, and the text says how little clustering would undo the result      |
+| ✅  | 5. The COVID-19 study calls exposures contacts, and trusts a p-value too much | The wording matches the source, and the text says how little clustering would undo the result      |
 
 Each ends with `make check`.
 
@@ -95,3 +95,11 @@ Of the 32 rates in `repeat_people`, none moved by more than 1.8 standard errors.
 | A measure that never has a p-value | `rejection` is NaN and `no_p` is 0                                |
 
 The table adds the two counts after the failures only when there are any, as in `3 (+2 no error)`. The library's own estimators give a point and an error together or neither, so no study's figures moved.
+
+### 5. COVID-19 contacts
+
+**Found.** The source counts 8,999 contact events among 8,852 contacts, because some contacts were exposed to several patients. The study called the 8,999 contacts. It also called Hunan's ratio significantly lower (p = 0.024) without saying that this treats contacts as independent.
+
+**Changed.** The study now says exposures, in the code and the text. The difference from Hunan is significant if contacts are independent. It reaches p = 0.05 when the error of the difference is 1.154 times as large, and p = 0.051 at 1.16 times. If 25% of outcomes followed the patient, Zhejiang's estimates would vary 1.31 times as much, and at 10% 1.05 times (about ±0.04, from 4,000 repetitions). The main result, 3.99, stays significant until its error is 2.3 times as large.
+
+No published figure changed in this item, except that the new ones were added.

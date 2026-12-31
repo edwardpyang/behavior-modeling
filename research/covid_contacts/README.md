@@ -2,7 +2,7 @@
 
 People infected with COVID-19 who never have symptoms seem to infect fewer others. But if contacts are tested only when they have symptoms, part of that difference can come from the testing. This study asks how much.
 
-It uses published totals from Zhejiang Province, China, in 2020: 8,999 contacts of 730 patients, where contacts were tested regularly while in quarantine. That is treated as the truth. The question is what the same outbreak would look like if only contacts with symptoms had been tested. That was a real policy: in [Yichang](https://wwwnc.cdc.gov/eid/article/27/9/20-2035_article), contacts without symptoms were not tested.
+It uses published totals from Zhejiang Province, China, in 2020: 8,999 exposures of 8,852 contacts to 730 patients, where contacts were tested regularly while in quarantine. An exposure is one contact of one patient. There are more exposures than contacts because some people were contacts of several patients. That is treated as the truth. The question is what the same outbreak would look like if only contacts with symptoms had been tested. That was a real policy: in [Yichang](https://wwwnc.cdc.gov/eid/article/27/9/20-2035_article), contacts without symptoms were not tested.
 
 ## Reproduce
 
@@ -12,12 +12,12 @@ make study-covid-contacts   # a few seconds
 
 ## Result
 
-| Patient          | Contacts | Infected |      |
-| ---------------- | -------: | -------: | ---: |
-| Without symptoms |    1,098 |       11 | 1.0% |
-| With symptoms    |    7,901 |      316 | 4.0% |
+| Patient          | Exposures | Infected |      |
+| ---------------- | --------: | -------: | ---: |
+| Without symptoms |     1,098 |       11 | 1.0% |
+| With symptoms    |     7,901 |      316 | 4.0% |
 
-A contact's risk was 3.99 times as high when the patient had symptoms (95% interval 2.20 to 7.26). The difference is significant (p < 0.001).
+The risk per exposure was 3.99 times as high when the patient had symptoms (95% interval 2.20 to 7.26). The difference is significant (p < 0.001). That treats exposures as independent, and exposures to one patient are not. It would stay significant unless this made the error 2.3 times as large.
 
 People infected by a patient without symptoms were also more likely to have none themselves. So testing by symptoms misses more of *their* infections. How much more is uncertain. The source gives a ratio of 0.3, with intervals of 0.1 to 0.9 for mild illness and 0.1 to 0.8 for moderate:
 
@@ -43,14 +43,15 @@ People infected by a patient without symptoms were also more likely to have none
 | Hunan           |         1.7% (15 of 898) |   2.7% (194 of 7,261) | 1.60 (0.95 to 2.69) |
 | Ningbo          |          4.1% (6 of 146) |   6.3% (126 of 2,001) | 1.53 (0.69 to 3.42) |
 
-- **Hunan's ratio is significantly lower than Zhejiang's** (p = 0.024). Ningbo's is not (p = 0.061), and its own interval is wide. Neither ratio alone is significantly different from 1.
+- **Hunan's ratio is significantly lower than Zhejiang's if contacts are independent** (p = 0.024). Contacts of one patient are not, and a modest amount of clustering would remove the significance: p reaches 0.05 if the error of the difference is 1.154 times as large, and 0.051 at 1.16 times. In the simulations below, letting 25% of outcomes follow the patient raises Zhejiang's error more than that, and 10% raises it less. The published counts used here do not say how much clustering there was.
+- **Ningbo's ratio is not significantly lower** (p = 0.061), even with independent contacts, and its own interval is wide. Neither Hunan's nor Ningbo's ratio alone is significantly different from 1.
 - **So 3.99 may be high.** The table of testing errors above starts from it. The errors multiply whatever the true ratio is, so testing by symptoms would still about double it at the published 0.3.
 - **Testing by symptoms does not explain why Hunan is lower.** Hunan tested only contacts with symptoms until February 7, 2020. By the argument above, that should raise its ratio.
-- **The studies are not fully comparable.** Ningbo is a city in Zhejiang, so some contacts may be in both. The studies differ in who counts as a contact, and in how patients without symptoms were found.
+- **The studies are not fully comparable.** Ningbo is a city in Zhejiang, so some contacts may be in both. The Zhejiang figures count exposures, and the other two count contacts as their sources do. The studies also differ in who counts as a contact, and in how patients without symptoms were found.
 
 ### What the counts leave out
 
-**Contacts of one patient are not independent.** Some patients infect many people and most infect few. If 25% of contacts' outcomes followed the patient's own fixed tendency, 95% intervals would hold the truth 89% of the time. At 10% it would be 95%, against 96% for independent contacts. Simulation error is at most ±1 point. These shares are assumed. The source does not report how much patients varied within each group.
+**Exposures to one patient are not independent.** Some patients infect many people and most infect few. If 25% of outcomes followed the patient's own fixed tendency, 95% intervals would hold the truth 89% of the time. At 10% it would be 95%, against 96% for independent exposures. Simulation error is at most ±1 point. Estimates would vary 1.31 times as much at 25% and 1.05 times at 10% (about ±0.04). These shares are assumed. The source does not report how much patients varied within each group.
 
 ## Limits
 
