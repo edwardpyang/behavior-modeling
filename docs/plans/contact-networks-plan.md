@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 4 and the scoring check of milestone 6 are built, so the synthetic network can be released. Milestones 5 and 6 need hospital data whose access is not confirmed.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 5 and the scoring check of milestone 6 are built. The held-out forecast of milestone 6 is not run: the 2015 release holds observed contacts only, and the archive that holds the admission dates and staff schedules could not be reached, so the fallback in milestone 5 applies and the forecast tests stay on invented data.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -197,7 +197,32 @@ The first is about the size of a hospital study. It decides about Rust. Only sma
 
 **Exit check.** Existing examples and saved configurations retain their behavior. Run `make check` plus standalone network tests with one and multiple workers. Publish a short benchmark decision with hardware and settings.
 
-### 5. Establish the data audit and fallback
+### 5. Establish the data audit and fallback ✅
+
+**Built on 2026-12-31** as [`research/contact_networks/ibird.py`](../../research/contact_networks/ibird.py), with a
+made-up fixture beside it and `test_ibird.py`. The reader takes external paths only, drops the unnamed row-name column
+that R writes, refuses a day that is not a date and a reading of a person with themselves, removes exact duplicate rows
+before grouping, quarantines two readings of one ordered pair-day that disagree, counts either direction of a pair-day
+once, keeps the mean of the readings with the smallest and largest beside it, and accounts for every input row. It
+classifies every calendar day of the span as recorded, a known outage, a verified zero-contact day or an unresolved
+gap, and refuses to write its run manifest anywhere inside this repository. The
+[study page](../../research/contact_networks/README.md#what-a-real-set-of-hospital-records-can-answer) documents it.
+
+**What the audit established about access, which settles the fallback.**
+
+- The Pasteur archive could not be reached from the environment this was run in, so its contact resolution, schedules,
+  admission dates and reuse terms are all unverified. Nothing was assumed about them.
+- The authors' public copy states in its own README that the admission, discharge and staff-schedule files are not
+  there and live in that archive. So the public copy cannot supply the roster either.
+- The 2015 Figshare release was audited instead, as the fallback allows. It states no license at all, which is why no
+  row and no derived count of it is in this repository. It holds observed contacts and nothing else: there is no
+  admission date, no discharge date and no schedule in it, so it cannot say who could have met whom on a day.
+- Several whole days inside its span carry no reading at all. Nothing in the release says whether a sensor failed or
+  nobody met, so every one of them is recorded as unresolved rather than as a zero.
+- The residual gap against the 85,025 published daily interactions is real and is not closed. The run manifest holds
+  it with its terms: period, participants, the edge definition above and the filtering. No count was tuned toward it.
+  The likeliest remaining term, untested, is that the paper counted separate contact episodes within a day while the
+  release aggregates each pair-day into one row.
 
 Build the study reader and a small invented fixture. Accept external paths only. Save source version, file hashes, date coverage, row-count reconciliation and exclusion reasons in a private run manifest. Verify terms separately for every source. Keep all external rows, unpublished counts and manifests containing those results outside the public repository.
 
@@ -210,7 +235,18 @@ Build the study reader and a small invented fixture. Accept external paths only.
 
 **Exit check.** Reversing input order leaves an invented fixture unchanged. Include a unilateral reading, conflicting reciprocal durations, a missing day and an isolated person. The audit accounts for every input row. External data absence is explicit. Run `make check`.
 
-### 6. Evaluate on held-out observations
+### 6. Evaluate on held-out observations ⏳
+
+**Built on 2026-12-31: the scoring check only.** `forecasts.py` runs the five invented worlds below, and its tests
+cover the by-hand Brier score and return fraction, later records leaving earlier forecasts unchanged, partner swaps
+that keep every person's counts by group, group pairs that never or always met, ties and worker-count invariance.
+
+**Not run on real records, by this plan's own rule.** Milestone 5 established that no dated roster is available. Using
+the contact records to say which pairs were eligible would put the outcome into the denominator of its own score, so
+the held-out comparison waits for a verified schedule. What remains when one arrives: convert it to the roster form
+`ibird.py` reads, verify identifiers across releases rather than assuming they line up, carry the eligibility and
+day-validity rules below into the scoring path, which is still written for the invented worlds where everyone is
+present every day, and then run the fit and the one-day forecasts on the dates fixed here.
 
 **Eligibility and split.** Use July 27–August 16, 2009 for fitting and August 17–23, 2009 for testing, matching the 28-day window studied in 2024. Treat the split as retrospective. Freeze roster rules, scoring and model choices before fitting. Require an independent schedule including isolates. If it is unavailable, keep observed-network descriptions in the private audit and run the forecast tests on invented data.
 
@@ -319,7 +355,7 @@ Use closed-form checks independent of the implementation and exact enumeration f
 
 - [Obadia et al. (2015)](https://doi.org/10.1371/journal.pcbi.1004170) report 590 participants and 85,025 daily proximity interactions. The published analysis and the available files may use different inclusion rules.
 - [Duval et al. (2024)](https://doi.org/10.1371/journal.pcbi.1012227) used 28 days between battery changes, including 200 patients and 213 staff with recorded contacts. Their reported missingness uses patient-days and staff-hours. Daily totals alone cannot replicate the hourly calculation. These are comparison points, never target parameters.
-- The authors list presence files separately, and their public GitHub copy does not hold them. File availability on the Pasteur archive, cross-release compatibility and redistribution rights remain unverified. Public CI uses only invented fixtures.
+- The authors list presence files separately, and their public GitHub copy does not hold them. **Checked on 2026-12-31**, when milestone 5 ran: that copy's README states the admission, discharge and staff-schedule files are in the Pasteur archive alone, and the archive was not reachable from the environment the audit ran in. So file availability there, cross-release compatibility and redistribution rights are all still unverified, and the 2015 Figshare release, which states no license, holds contacts without any presence file. Public CI uses only invented fixtures.
 - The core synthetic assumptions are fixed groups, binary undirected contacts, scheduled presence, stable pair probabilities and independent pair innovations. Activity can vary by person. The core model omits capacity constraints, spatial movement, social influence and personal preferences for groups. Study fixtures add fixed differences between pairs or preferences for groups separately.
 
 ## Review and release decision

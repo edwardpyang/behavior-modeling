@@ -123,6 +123,44 @@ A pair forecast is credited only if it beats all three others by more than three
 - **The third world shows why the fitted activity is needed.** Pair history beats the other two there, although no pair has any memory or preference.
 - **A win is about prediction.** Persistence wins where pairs differ for good, and nobody there remembers yesterday.
 
+## What a real set of hospital records can answer
+
+The forecast test above is checked in made-up worlds. Running it on the i-Bird hospital records, which the
+[2015 paper](https://doi.org/10.1371/journal.pcbi.1004170) describes and the
+[2015 release](https://doi.org/10.6084/m9.figshare.1290932) publishes, needs a copy of those records. They carry no
+license, so no row of them is in this repository, and nothing derived from them is either. `ibird.py` reads a copy from
+a path outside it and prints counts only:
+
+```bash
+uv run python research/contact_networks/ibird.py                       # the made-up fixture beside the script
+uv run python research/contact_networks/ibird.py \
+    --contacts /path/outside/this/repository/mat.day.csv \
+    --manifest /path/outside/this/repository/run.json                   # counts, coverage and exclusions
+```
+
+The audit decides what the records support, and refuses to write its manifest anywhere inside this repository.
+
+- **One pair-day is one contact.** Each sensor records the other, so a pair usually appears twice a day. The two
+  readings are never added. The duration is their mean, with the smallest and largest kept beside it, because readings
+  of one pair-day disagree often enough to matter.
+- **Every reading is accounted for.** Exact duplicate rows are removed before grouping. Two readings of the same
+  ordered pair-day that disagree cannot be told apart, so both are quarantined and neither becomes a contact. The
+  counts of pair-days, readings from one side, duplicates and quarantines must add back to the number of input rows.
+- **A day with no reading is not a day without contact.** Every calendar day between the first and the last is listed,
+  and one with no reading stays an *unresolved* gap until a separate source calls it a known outage or a verified
+  zero-contact day. The records cannot tell a sensor that failed from a person who met nobody.
+- **Published totals are the only ones quoted here.** The 2015 paper reports 85,025 daily interactions among 590
+  participants. The release's own totals, the residual gap against that figure and its terms stay in the private run
+  manifest. No count is tuned to close that gap.
+
+**The held-out forecast is not run on these records, and the reason is in them.** The release holds observed contacts
+alone. The admission dates and staff schedules are not in it, and the authors' public copy of the
+[2024 algorithm study](https://github.com/qleclerc/network_algorithm) points to an institutional archive for them.
+Without a dated roster from another source, the only way to say which pairs could have met on a day would be the
+contact records themselves, which puts the outcome into the denominator. `--roster` takes such a roster, counts the
+people on one side only instead of assuming that identifiers line up, and keeps a scheduled person who was never
+recorded. Until one is verified, the comparison stays on made-up worlds.
+
 ## Speed and memory
 
 Is NumPy fast enough, or is a version in Rust worth writing? The budget was set in [the plan](../../docs/plans/contact-networks-plan.md) before these workloads were timed: 10 minutes for each study and 1 GiB for each process.
