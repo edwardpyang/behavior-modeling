@@ -38,7 +38,9 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 **Non-identification is a result.** `equivalent_null` constructs a rival explanation. `recording_ratio_to_explain` and `bounds_given_recording` say how strong it would have to be. No milestone requires recovering something the records do not determine.
 
-**Habits keep the marginals exact.** `AgentEngine` chooses the other party by inverse CDF. A person's habit reuses that person's own uniform draw. Each event keeps the world's probabilities, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.
+**Habits keep the marginals exact, and the order of groups does not matter.** In `AgentEngine`, a habit is a fixed liking for each group on the other side: one Gumbel draw per person and group. An event that follows the habit goes to the group with the largest log rate plus liking. Each event then keeps the world's probabilities exactly, and only the *dependence* between a person's events changes. Differences between the engines are therefore caused by dependence alone.
+
+Version 0.1.0 gave each person one fixed uniform draw and read it off the cumulative distribution over groups. The probabilities of single events were right. But when exposure differed between strata that share people, how much a person's events agreed depended on the order in which the groups were listed. In one null world with three groups, two orders gave false-positive rates of 59% and 78%. Results with a habit from that version are affected if exposure varies within a zone. They are not if it is constant there, because a person's habit then picks one group for good in either version.
 
 **Changing an odds ratio changes the data unless told not to.** `World.with_odds_ratio` adds events of one pair, as a real change in behavior would. That also gives the study more data, which raises power. `hold_target_totals=True` keeps each stratum's expected events per target group and changes only who the actors are. Use it to compare power at a fixed sample size. The totals are held in expectation; each draw still varies around them.
 
@@ -54,7 +56,7 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
 - `AgentEngine` has persistent people on one side at a time.
-- People stay in one zone and keep one habit.
+- People stay in one zone and keep one habit. Likings for different groups are independent, so a habit for one group says nothing about which other group comes second.
 - `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - `Rate` treats its population as known and right.

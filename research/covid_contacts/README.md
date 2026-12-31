@@ -50,7 +50,7 @@ People infected by a patient without symptoms were also more likely to have none
 
 ### What the counts leave out
 
-**Contacts of one patient are not independent.** Some patients infect many people and most infect few. If 25% of contacts' outcomes followed the patient's own fixed tendency, 95% intervals would hold the truth 88% of the time. At 10% it would be 94%. These shares are assumed. The source does not report how much patients varied within each group.
+**Contacts of one patient are not independent.** Some patients infect many people and most infect few. If 25% of contacts' outcomes followed the patient's own fixed tendency, 95% intervals would hold the truth 89% of the time. At 10% it would be 95%, against 96% for independent contacts. Simulation error is at most ±1 point. These shares are assumed. The source does not report how much patients varied within each group.
 
 ## Limits
 

@@ -156,7 +156,7 @@ The next two studies use made-up data.
 
 ### Do repeat people break the usual test?
 
-[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 80% for actors and 75% for targets.
+[research/repeat_people](research/repeat_people/README.md) tests a common worry about event data. Repeat people alone did not raise the false-positive rate, whether they were the actors or the targets. Repeat people **with habits** did, from 5% to as much as 79% for actors and 74% for targets.
 
 ### Unequal care, or uneven records?
 
