@@ -34,10 +34,46 @@ PENALTY = 0.5  # On the squared effect of each person.
 SEED = 2026
 CERTAIN = 3  # Simulation errors by which a difference must differ from 0. Anything less is a tie.
 
-LEFT, RIGHT = np.triu_indices(PEOPLE, 1)
+
+class Layout(NamedTuple):
+    """Who is who: the group of each person, and the two people and group pair of each unordered pair.
+
+    ``left`` and ``right`` index people, [pairs]. ``block`` indexes the unordered pairs of groups, [pairs]. The
+    invented worlds below have equal groups and everyone present, but nothing here assumes either.
+    """
+
+    group: Array
+    left: Array
+    right: Array
+    block: Array
+    blocks: int
+    groups: int
+    people: int
+
+    def by_block(self, values: Array) -> Array:
+        """Total ``values``, [pairs], over each pair of groups, [blocks]."""
+        totals: Array = np.bincount(self.block, values, self.blocks)
+        return totals
+
+    def spread(self, values: Array) -> Array:
+        """Give every pair the value of its pair of groups, [blocks] to [pairs]."""
+        spread: Array = values[self.block]
+        return spread
+
+
+def layout_of(group: Array) -> Layout:
+    """Return the layout of a population, given each person's group."""
+    people = len(group)
+    left, right = np.triu_indices(people, 1)
+    groups = int(group.max()) + 1 if people else 0
+    lower, upper = np.minimum(group[left], group[right]), np.maximum(group[left], group[right])
+    _, block = np.unique(lower * groups + upper, return_inverse=True)
+    return Layout(group, left, right, block, int(block.max()) + 1 if len(block) else 0, groups, people)
+
+
+INVENTED = layout_of(GROUP)
+LEFT, RIGHT, BLOCK, BLOCKS = INVENTED.left, INVENTED.right, INVENTED.block, INVENTED.blocks
 SAME = GROUP[LEFT] == GROUP[RIGHT]
-_, BLOCK = np.unique(np.minimum(GROUP[LEFT], GROUP[RIGHT]) * GROUPS + np.maximum(GROUP[LEFT], GROUP[RIGHT]), return_inverse=True)
-BLOCKS = int(BLOCK.max()) + 1  # Unordered pairs of groups.
 
 WITHOUT_PAIRS = ("group rates", "individual histories", "fitted activity")
 WITH_PAIRS = ("persistence", "pair history")
@@ -103,55 +139,77 @@ WORLDS = {
 
 
 def _by_block(values: Array) -> Array:
-    return np.bincount(BLOCK, values, BLOCKS)
+    return INVENTED.by_block(values)
 
 
-def fitted_activity(contacts: Array, days: int, rate: Array) -> Array:
+def _exposure(days: Array | int, rate: Array) -> Array:
+    """Return the eligible days of each pair, [pairs], from a count per pair or one shared by all of them."""
+    spread: Array = np.broadcast_to(np.asarray(days, float), rate.shape)
+    return spread
+
+
+def fitted_activity(contacts: Array, days: Array | int, rate: Array, layout: Layout = INVENTED) -> Array:
     """Fit log odds with one intercept per pair of groups and one effect per person, and return each pair's chance.
 
-    ``contacts`` counts training days with a contact for each pair. Only totals by person and by pair of groups enter the
-    fit, so it knows nothing about who met whom. Pairs of groups that never or always met stay at that rate.
+    ``contacts`` counts training days with a contact for each pair, and ``days`` the days each pair was eligible on,
+    either per pair or one count for all of them. Only totals by person and by pair of groups enter the fit, so it
+    knows nothing about who met whom. Pairs of groups that never or always met stay at that rate.
     """
     used = (rate > 0) & (rate < 1)
-    left, right, block, met = LEFT[used], RIGHT[used], BLOCK[used], contacts[used]
+    left, right, block, met = layout.left[used], layout.right[used], layout.block[used], contacts[used]
+    people, blocks = layout.people, layout.blocks
+    eligible = _exposure(days, rate)[used]
     if not used.any():
         return rate
 
     def loss(at: Array) -> tuple[float, Array]:
-        person = at[:PEOPLE]
-        odds = at[PEOPLE:][block] + person[left] + person[right]
-        rest = days * expit(odds) - met
-        slope = np.bincount(left, rest, PEOPLE) + np.bincount(right, rest, PEOPLE) + 2 * PENALTY * person
-        return float(days * np.logaddexp(0, odds).sum() - met @ odds + PENALTY * person @ person), np.r_[slope, np.bincount(block, rest, BLOCKS)]
+        person = at[:people]
+        odds = at[people:][block] + person[left] + person[right]
+        rest = eligible * expit(odds) - met
+        slope = np.bincount(left, rest, people) + np.bincount(right, rest, people) + 2 * PENALTY * person
+        return float(eligible @ np.logaddexp(0, odds) - met @ odds + PENALTY * person @ person), np.r_[slope, np.bincount(block, rest, blocks)]
 
-    start = np.zeros(PEOPLE + BLOCKS)
-    start[PEOPLE + block] = logit(rate[used])
+    start = np.zeros(people + blocks)
+    start[people + block] = logit(rate[used])
     found = minimize(loss, start, jac=True, method="L-BFGS-B", options={"maxiter": 2_000, "ftol": 1e-13, "gtol": 1e-6}).x
     chance = rate.copy()
-    chance[used] = expit(found[PEOPLE:][block] + found[left] + found[right])
+    chance[used] = expit(found[people:][block] + found[left] + found[right])
     return chance
 
 
-def individual_histories(contacts: Array, days: int, rate: Array) -> Array:
-    """Combine each person's own rate with the other's group, on the odds scale."""
-    met, group_rate = np.zeros((PEOPLE, GROUPS)), np.zeros((GROUPS, GROUPS))
-    for one, other in ((LEFT, RIGHT), (RIGHT, LEFT)):
-        np.add.at(met, (one, GROUP[other]), contacts)
-        group_rate[GROUP[one], GROUP[other]] = rate
-    possible = days * (PER_GROUP - (GROUP[:, None] == np.arange(GROUPS)))
-    own = (met + PRIOR_DAYS * group_rate[GROUP]) / (possible + PRIOR_DAYS)
+def individual_histories(contacts: Array, days: Array | int, rate: Array, layout: Layout = INVENTED) -> Array:
+    """Combine each person's own rate with the other's group, on the odds scale.
+
+    ``days`` gives the days each pair was eligible on, per pair or one count for all. A person's own rate counts their
+    contacts with a group against the pair-days they could have had with it, so absences shrink both together.
+    """
+    group, groups = layout.group, layout.groups
+    left, right = layout.left, layout.right
+    eligible = _exposure(days, rate)
+    met, group_rate = np.zeros((layout.people, groups)), np.zeros((groups, groups))
+    possible = np.zeros((layout.people, groups))
+    for one, other in ((left, right), (right, left)):
+        np.add.at(met, (one, group[other]), contacts)
+        np.add.at(possible, (one, group[other]), eligible)
+        group_rate[group[one], group[other]] = rate
+    own = (met + PRIOR_DAYS * group_rate[group]) / (possible + PRIOR_DAYS)
     used = (rate > 0) & (rate < 1)
     chance = rate.copy()
-    one, other = own[LEFT, GROUP[RIGHT]][used], own[RIGHT, GROUP[LEFT]][used]
+    one, other = own[left, group[right]][used], own[right, group[left]][used]
     chance[used] = expit(logit(one) + logit(other) - logit(rate[used]))
     return chance
 
 
-def fitted_persistence(training: Array, rate: Array) -> float:
-    """Return the persistence that best explains how often pairs met again, by least squares over pairs of groups."""
-    prior = _by_block(training[:-1].sum(0))
-    returned = _by_block((training[:-1] & training[1:]).sum(0))
-    block_rate = _by_block(rate) / np.bincount(BLOCK)
+def fitted_persistence(training: Array, rate: Array, layout: Layout = INVENTED, usable: Array | None = None) -> float:
+    """Return the persistence that best explains how often pairs met again, by least squares over pairs of groups.
+
+    ``usable`` marks the day-to-day transitions a pair was eligible on both sides of, [days - 1, pairs]. A transition
+    across a gap is skipped rather than read as a pair that did not return.
+    """
+    carried = training[:-1] if usable is None else (training[:-1] & usable)
+    prior = layout.by_block(carried.sum(0))
+    returned = layout.by_block((carried & training[1:]).sum(0))
+    block_rate = layout.by_block(rate) / np.bincount(layout.block, minlength=layout.blocks)
     used = (prior > 0) & (block_rate < 1)
     if not used.any():
         return np.nan
@@ -160,33 +218,71 @@ def fitted_persistence(training: Array, rate: Array) -> float:
     return float(np.clip((prior[used] * room * excess).sum() / (prior[used] * room**2).sum(), 0, 1))
 
 
-def forecasts(met: Array, true_chance: Array, persistence: float) -> dict[str, Array]:
-    """Return each forecast for the test days, [TEST, pairs], from contacts by day and pair, [TRAINING + TEST, pairs].
+def training_exposure(eligible: Array, layout: Layout = INVENTED, training_days: int = TRAINING) -> tuple[Array, Array]:
+    """Return the eligible training days of each pair, [pairs], and which pairs their pair of groups supports.
 
-    Parameters come from the training days only. A forecast for one day also uses the day before.
+    A pair of groups with no eligible training day has no rate, so every model drops its pairs rather than guess one.
     """
-    training, yesterday = met[:TRAINING], met[TRAINING - 1 : -1]
+    exposure: Array = eligible[:training_days].sum(0).astype(float)
+    supported: Array = layout.spread(layout.by_block(exposure) > 0)
+    return exposure, supported
+
+
+def forecasts(
+    met: Array,
+    true_chance: Array | None = None,
+    persistence: float = 0.0,
+    layout: Layout = INVENTED,
+    eligible: Array | None = None,
+    training_days: int = TRAINING,
+) -> dict[str, Array]:
+    """Return each forecast for the test days, [test days, pairs], from contacts by day and pair, [days, pairs].
+
+    Parameters come from the training days only. A forecast for one day also uses the day before. ``eligible`` says
+    which pairs could have been recorded on each day, [days, pairs]; where it is absent every pair is eligible every
+    day. A pair with no eligible day before the one forecast falls back to its group's rate, as do pairs whose pair of
+    groups has no training exposure. ``true_chance`` is the chance a simulated world drew from, and has no counterpart
+    in real records: leave it out and the forecast that knows the truth is left out of the result.
+    """
+    if eligible is None:
+        eligible = np.ones_like(met, bool)
+    training, yesterday = met[:training_days] & eligible[:training_days], met[training_days - 1 : -1]
+    knew = eligible[training_days - 1 : -1]
     contacts = training.sum(0).astype(float)
-    rate = (_by_block(contacts) / np.bincount(BLOCK) / TRAINING)[BLOCK]
-    repeat = fitted_persistence(training, rate)
-    prior = training[:-1].sum()
-    again = (training[:-1] & training[1:]).sum() / prior if prior else np.nan
+    exposure, supported = training_exposure(eligible, layout, training_days)
+    block_exposure = layout.by_block(exposure)
+    rate = layout.spread(np.divide(layout.by_block(contacts), block_exposure, out=np.zeros(layout.blocks), where=block_exposure > 0))
+    usable = eligible[: training_days - 1] & eligible[1:training_days]
+    repeat = fitted_persistence(training, rate, layout, usable)
+    carried = training[:-1] & usable
+    prior = carried.sum()
+    again = (carried & training[1:]).sum() / prior if prior else np.nan
+    seen = yesterday & knew
     found = {
-        "group rates": rate,
-        "individual histories": individual_histories(contacts, TRAINING, rate),
-        "fitted activity": fitted_activity(contacts, TRAINING, rate),
-        "persistence": repeat * yesterday + (1 - repeat) * rate,
-        "pair history": (contacts + PRIOR_DAYS * rate) / (TRAINING + PRIOR_DAYS),
-        "carry forward": yesterday.astype(float),
-        "constant return": np.where(yesterday, again, rate),
-        "true chances": persistence * yesterday + (1 - persistence) * true_chance,
+        "group rates": np.broadcast_to(rate, yesterday.shape),
+        "individual histories": np.broadcast_to(individual_histories(contacts, exposure, rate, layout), yesterday.shape),
+        "fitted activity": np.broadcast_to(fitted_activity(contacts, exposure, rate, layout), yesterday.shape),
+        "persistence": np.where(knew, repeat * yesterday + (1 - repeat) * rate, rate),
+        "pair history": np.broadcast_to((contacts + PRIOR_DAYS * rate) / (exposure + PRIOR_DAYS), yesterday.shape),
+        "carry forward": np.where(knew, yesterday, rate),
+        "constant return": np.where(seen, again, rate),
     }
-    return {name: np.broadcast_to(found[name], yesterday.shape) for name in NAMES}
+    if true_chance is not None:
+        found["true chances"] = np.where(knew, persistence * yesterday + (1 - persistence) * true_chance, true_chance)
+    return {name: np.where(supported, found[name], rate) for name in NAMES if name in found}
 
 
-def brier(chance: Array, met: Array) -> float:
-    """Return the mean squared error over all pairs on each day, averaged over days."""
-    return float(((chance - met) ** 2).mean(1).mean())
+def brier(chance: Array, met: Array, scored: Array | None = None) -> float:
+    """Return the mean squared error over the pairs scored on each day, averaged over days.
+
+    ``scored`` marks the pairs each day's score covers, [days, pairs]. A day with none is skipped, and NaN comes back
+    when no day has any. Days count equally, whatever the number of pairs scored on them.
+    """
+    if scored is None:
+        return float(((chance - met) ** 2).mean(1).mean())
+    error = (chance - met) ** 2
+    days = [float(error[day][mask].mean()) for day, mask in enumerate(scored) if mask.any()]
+    return float(np.mean(days)) if days else np.nan
 
 
 def return_error(chance: Array, met: Array, yesterday: Array) -> float:

@@ -161,6 +161,57 @@ contact records themselves, which puts the outcome into the denominator. `--rost
 people on one side only instead of assuming that identifiers line up, and keeps a scheduled person who was never
 recorded. Until one is verified, the comparison stays on made-up worlds.
 
+## The same test on real records
+
+The hospital records above cannot carry the held-out forecast, because nothing in them says who was present on a day.
+The [Copenhagen Networks Study](https://doi.org/10.6084/m9.figshare.7267433) can, and for one reason: when a phone
+scanned and found nobody, the release still holds a row for it. Coverage is then evidence about a person rather than a
+by-product of whom they met, so a covered person with no contact stays in the denominator instead of disappearing from
+it. The release describes more than 700 university students over four weeks, scanning every five minutes.
+
+```bash
+uv run python research/contact_networks/copenhagen.py --proximity <outside>/bt_symmetric.csv \
+  --genders <outside>/genders.csv --manifest <outside>/run.json
+```
+
+**The rules were fixed in [the plan](../../docs/plans/contact-networks-plan.md) before the first fit**, and are
+repeated by `copenhagen.py`: a day is `timestamp // 86400`, days 0 to 20 fit and days 21 to 27 are predicted, a
+contact is a pair-day with at least one scan of that pair, a person is covered on a day when their device produced any
+scan row, and a pair is scored on a test day when both people were covered on it and on the day before. The only
+attribute released with the contacts is gender, so a group here is a gender, not a ward. The figshare record states no
+license, so no row of it and no description of its population is in this repository; `--manifest` writes those counts
+outside it, and what follows is this study's own score.
+
+| Forecast                | Brier x 1,000 | Return fraction, error |
+| ----------------------- | ------------: | ---------------------: |
+| Group rates             |        36.006 |                  0.184 |
+| Individual histories    |        35.191 |                  0.160 |
+| Fitted activity         |        35.294 |                  0.161 |
+| Persistence             |        35.274 |                  0.079 |
+| **Pair history**        |    **32.372** |              **0.059** |
+| Carry forward yesterday |        62.173 |                  0.782 |
+| Constant return         |        35.271 |                  0.078 |
+
+**Knowing the pair pays here, and persistence does not.** Pair history beats all three forecasts that do not use pair
+identity, by 3.63, 2.82 and 2.92 per 1,000, and it is ahead on 5 of the 7 days against each. Persistence beats group
+rates by 0.73 but not the two activity forecasts (-0.08 and +0.02), so it is not credited: what looks like memory of
+yesterday is mostly people who meet a lot. This is the fourth made-up world, not the fifth.
+
+The gap is widest where it should be. Scored over the pairs recorded on both preceding days, pair history is at 164.7
+against 296.0 for persistence and 391.0 for group rates; over the pairs with no contact the day before, 29.4 against
+31.0. Both sensitivities the plan declared keep the same ordering: taking coverage from the empty and non-participant
+scans alone, where a contact can never be its own evidence of presence, gives 32.64 for pair history against 35.47 to
+36.32; cutting the contacts to readings at -75 dBm or stronger lowers every score, because fewer pairs then count as
+having met, and leaves pair history ahead by 1.25 to 1.37.
+
+- **One study, so the daily differences are the report.** There is no second dataset here to measure a simulation
+  error against, and a mean of seven days with five of them in one direction is not a significance test.
+- **Prediction, not mechanism.** That knowing a pair predicts tomorrow says nothing about anything passing between
+  those two people, which is the warning the made-up worlds exist to make.
+- **Students, not patients.** Nothing here transfers to a ward, and the only attribute is gender.
+- **The forecasts match the share within a gender closely**, within a few points of the recorded one; the figures are
+  in the private manifest with the rest of the description.
+
 ## Speed and memory
 
 Is NumPy fast enough, or is a version in Rust worth writing? The budget was set in [the plan](../../docs/plans/contact-networks-plan.md) before these workloads were timed: 10 minutes for each study and 1 GiB for each process.

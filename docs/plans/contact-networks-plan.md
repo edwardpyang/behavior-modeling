@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 5 and the scoring check of milestone 6 are built. The held-out forecast of milestone 6 is not run: the 2015 release holds observed contacts only, and the archive that holds the admission dates and staff schedules answered 503 to every request, so the fallback in milestone 5 applies and the forecast tests stay on invented data.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 5 are built, and milestone 6 is built and run: the scoring check passes on the five invented worlds, and the held-out comparison ran on the Copenhagen Networks Study under milestone 6a's frozen rules, where pair history is credited and persistence is not. It is still not run on i-Bird, whose release holds observed contacts only, and whose archive of admission dates and staff schedules answered 503 to every request. Two of milestone 6's secondary checks are not built: the simulated degree distributions and the role-specific results.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -328,6 +328,30 @@ Both history baselines shrink sparse histories toward the group rate with two el
 **Incremental value.** On the same days and pairs, subtract each pair model’s daily score from that of every forecast that does not use pair identity: the group rates, the individual group histories and the fitted activity. Report the paired daily differences and their average, with positive values favoring the pair model. Credit tracking both people only if a pair model beats all three. A win shows predictive value over these alternatives. It does not show a mechanism between two people. With uniform contacts, the individual histories add noise and lose to anything simpler. Show persistence and stable pair differences separately. These are comparisons of complete forecasting rules. Use persistence versus independent group rates to isolate the addition of yesterday’s pair state.
 
 **Return fraction, as a description only.** Among yesterday’s recorded pairs, compare the average predicted probability with the fraction that returned. Do not use this to rank models. The persistence model is fitted to nearly this number in the training weeks, so it wins almost by construction, even in worlds where pairs have no memory. Show one constant return rate from the training weeks beside it. That constant knows nothing about which pair is which, and if it does as well, the score shows nothing about pairs. In the primary score a constant for yesterday’s pairs does use pair identity, so do not count it there as a baseline without it.
+
+**Built and run on 2026-12-31.** `research/contact_networks/copenhagen.py` reads a copy of the release from outside
+this repository, derives coverage and pair-days under the rules above, and scores every forecast; `test_copenhagen.py`
+checks them on made-up scans, including that an empty scan keeps a person in the denominator with no contact, that an
+absent person is eligible on neither the day nor the day after, that the signal cut changes the contacts but not the
+coverage, that reading the rows in another order changes nothing, and that a manifest may not be written into this
+repository. `forecasts.py` grew a `Layout` and per-pair exposure so the same estimators run on unequal groups with
+people missing; the five invented worlds reproduce their numbers above digit for digit after that change, which is
+what the existing tests gate.
+
+**Result, Brier x 1,000 on the seven test days** (the README holds the full table and the citation): group rates
+36.006, individual histories 35.191, fitted activity 35.294, persistence 35.274, pair history 32.372, carry forward
+62.173, constant return 35.271. Pair history beats all three forecasts without pair identity, by 3.63, 2.82 and 2.92,
+ahead on 5 of 7 days against each, so tracking both people is credited. Persistence beats group rates by 0.73 but not
+the activity forecasts (-0.08 and +0.02), so it is not: this population behaves like the fourth invented world, not
+the fifth. Both declared sensitivities keep the ordering — coverage from non-contact scans alone gives 32.64 against
+35.47 to 36.32, and a -75 dBm cut leaves pair history ahead by 1.25 to 1.37. The return fraction again fails to
+separate persistence (0.079) from the constant return rate (0.078), as the five invented worlds predicted.
+
+**Secondary checks: two of five built.** Pairs recorded on both preceding days (pair history 164.7, persistence 296.0,
+group rates 391.0) and pairs with no contact yesterday (29.4 against 31.0) are built and run, and the pooled
+same-gender share is compared with each forecast's. The simulated degree distributions and the role-specific results
+are not built; roles do not exist in this dataset, and the degree check needs draws from each forecast, which is a
+piece of work of its own.
 
 **Check the scoring first.** `research/contact_networks/forecasts.py` runs the score in five invented worlds where the answer is known, and needs no external data. It states every parameter and names its random streams. Each study has 120 people in four groups, 21 training days and seven test days. Brier scores times 1,000 over 60 studies, where lower is better:
 
