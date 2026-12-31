@@ -5,7 +5,7 @@ import pytest
 from benchmark import DAYS, FOCAL, HISTORIES, MEMBERS, history_chances, main, reasons, same_choice, same_records, simulate
 from scipy import stats
 
-from socialsim.network_metrics import SameGroupShare
+from socialsim import SameGroupShare
 from socialsim.rng import stream
 
 EXACT = {

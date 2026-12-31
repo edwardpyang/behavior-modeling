@@ -1,10 +1,31 @@
+import pickle
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
-from socialsim import Analysis, Cell, Experiment, Fractions, Groups, OddsRatio, Pipeline, Rate, Reporting, Scale, World, standardized
-from socialsim.network import DailyEdges, Network
-from socialsim.network_metrics import SameGroupShare, pooled_share, summarize_edges
-from socialsim.network_observation import NetworkCell
+from socialsim import (
+    Analysis,
+    Cell,
+    DailyEdges,
+    Experiment,
+    Fractions,
+    Groups,
+    Network,
+    NetworkCell,
+    OddsRatio,
+    Pipeline,
+    Rate,
+    Reporting,
+    SameGroupShare,
+    Scale,
+    World,
+    rng,
+    standardized,
+    summarize_edges,
+)
+from socialsim.network_metrics import pooled_share
 
 GROUP = np.array([0, 0, 1, 1])
 SEEN = np.ones((3, 4), bool)
@@ -157,3 +178,42 @@ def test_the_share_works_for_events_between_groups_too():
     world = World.create(["a", "b"], 10, [0.5, 0.5], [0.5, 0.5], affinity=np.array([[3, 1], [1, 3]]))
     cell = Cell(world)
     assert QUESTION.value(cell.truth(), cell.groups) == pytest.approx(0.75)
+
+
+def test_results_depend_on_neither_workers_nor_other_cells():
+    here = np.random.default_rng(1).random((2, 6)) < 0.9
+    cells = {"even": small_cell(), "uneven": NetworkCell(Network(**vars(small_cell().network) | {"present": here}), 0.8 * here)}
+    analyses = {"naive": Analysis(QUESTION, standardized)}
+    one, *others = (Experiment(cells, analyses, 24, seed=2).run(workers) for workers in (1, 2, 3))
+    alone = Experiment({"uneven": cells["uneven"]}, analyses, 24, seed=2).run()
+    for key, estimates in one.estimates.items():
+        assert all(np.array_equal(estimates, other.estimates[key], equal_nan=True) for other in others)
+    assert np.array_equal(alone.estimates["uneven", "naive"], one.estimates["uneven", "naive"], equal_nan=True)
+    assert np.isfinite(one.estimates["uneven", "naive"]).any()
+
+
+def test_a_copy_sent_to_another_process_draws_the_same():
+    cell = small_cell(persistence=0.5, activity=np.arange(1.0, 7))
+    copy = pickle.loads(pickle.dumps(cell))
+    assert np.array_equal(copy.recorded(), cell.recorded())
+    assert np.array_equal(copy.draw(rng.stream(3, 0, "draw")), cell.draw(rng.stream(3, 0, "draw")))
+    draw = cell.draw_edges(rng.stream(3, 0, "draw"))
+    assert np.array_equal(pickle.loads(pickle.dumps(draw)).recorded.left, draw.recorded.left)
+
+
+def test_the_manifest_records_the_weights_and_the_schedule():
+    def manifest(**changes):
+        return Experiment({"x": small_cell(**changes)}, {"share": Analysis(QUESTION)}).manifest()
+
+    weights = np.arange(1.0, 7)
+    config = manifest(activity=weights)["config"]
+    network = config["cells"]["x"]["network"]
+    assert network["activity"] == weights.tolist()
+    assert network["present"] == [[True] * 6] * 2
+    assert config["analyses"]["share"]["estimator"] == "socialsim.network_metrics.pooled_share"
+    assert manifest()["config_sha256"] != manifest(activity=weights)["config_sha256"]
+
+
+@pytest.mark.parametrize("module", ["network", "network_observation", "network_metrics"])
+def test_each_module_can_be_imported_first(module):
+    subprocess.run([sys.executable, "-c", f"import socialsim.{module}"], check=True)

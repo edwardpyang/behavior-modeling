@@ -7,8 +7,8 @@ Records of contacts can say which groups met, which person met someone, or which
 ## Reproduce
 
 ```bash
-uv run python research/contact_networks/comparisons.py --repetitions 4000 --workers 2   # about two minutes on two cores
-uv run python research/contact_networks/benchmark.py                                    # a few seconds
+make study-contact-networks                        # about two minutes on two cores
+uv run python research/contact_networks/speed.py   # about five minutes
 ```
 
 ## Contacts that repeat make the usual interval too narrow
@@ -104,6 +104,35 @@ These are calculated exactly, and 2,000 simulated datasets agree with them to wi
 This separates these examples. It does not identify the reason in real records, where other reasons and unequal recording can produce the same figures.
 
 `AgentEngine` can produce the taste for a group, but not name the second person. With a habit of 0.8, a person's first two events are with the same group in 81.9% of cases (±0.3, exactly 82%), and in 50.2% with no habit (exactly 50%).
+
+## Speed and memory
+
+Is NumPy fast enough, or is a version in Rust worth writing? The budget was set in [the plan](../../docs/plans/contact-networks-plan.md) before these workloads were timed: 10 minutes for each study and 1 GiB for each process.
+
+| Study, with two workers                |         Time | Peak memory of one process |
+| -------------------------------------- | -----------: | -------------------------: |
+| 400 people, 28 days, 1,000 repetitions | 0.29 minutes |                    108 MiB |
+| 2,000 people, 28 days, 100 repetitions | 1.24 minutes |                    276 MiB |
+
+**Decision: no Rust.** The representative study used 3% of its time. Drawing contacts is where the time goes, about 90% of it, so that is the part to look at again if a study needs many thousands of people. Time grows with the square of the number of people.
+
+Each model has the same groups, days, expected contacts, share recorded (80%) and estimator. Times are medians in milliseconds per repetition:
+
+| People, and records per repetition | Independent events | Habits | Network | Network, contacts only | Added by recording | Degrees and return visits |
+| ---------------------------------- | -----------------: | -----: | ------: | ---------------------: | -----------------: | ------------------------: |
+| 400, about 48,900                  |                1.1 |     18 |      34 |                     29 |                  3 |                         3 |
+| 2,000, about 1,230,000             |                1.0 |    502 |   1,378 |                  1,278 |                 87 |                        81 |
+| 2,000, about 246,000               |                1.2 |     98 |   1,270 |                  1,263 |                 15 |                        16 |
+
+- **A network costs more when only the groups matter**, about 30 times as much as independent events with 400 people. Use one if the question needs both people: who has many contacts, which pairs return, or what is lost when a person is not seen.
+- **The number of pairs decides the cost**, and not the number of contacts: 79,800 pairs a day with 400 people and 1,999,000 with 2,000.
+- **Setup is separate** and happens once: 13 ms with 400 people and about 0.3 s with 2,000. It is nearly the same for every model, because all of them need the expected contacts.
+- **Habits used more memory than the budget** at 1,230,000 records: 1,292 MiB, against 276 MiB for the network. That engine keeps every event at once.
+- **The number of groups hardly changes the time, but it sets the memory.** With 80 groups a process used 739 MiB. With 100, or with 40 and loss that differs by day, the table of recording chances alone would pass 1 GiB while it is made, so those cases were skipped.
+
+A first version took 3.2 seconds per repetition with 2,000 people. Listing pairs without a search and comparing contacts without removing repeats brought that to 1.4 without changing a single draw.
+
+Measured on 2026-12-31 on two ARM Cortex-A78 cores with 7 GiB of memory, Linux, Python 3.12.3 and NumPy 2.6.0. Contacts had a persistence of 0.64 and two people met with a chance of 8% within a group and 2% between groups. The third row divides those chances by five.
 
 ## Limits
 

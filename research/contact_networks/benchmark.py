@@ -11,11 +11,8 @@ from typing import NamedTuple, Protocol
 
 import numpy as np
 
-from socialsim import AgentEngine, Pipeline, Reporting, World
+from socialsim import AgentEngine, Network, NetworkCell, Pipeline, Reporting, SameGroupShare, World
 from socialsim.arrays import Array, Generator
-from socialsim.network import Network
-from socialsim.network_metrics import SameGroupShare
-from socialsim.network_observation import NetworkCell
 from socialsim.rng import stream
 
 SEED = 2026

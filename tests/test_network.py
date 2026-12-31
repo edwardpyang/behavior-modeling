@@ -4,8 +4,8 @@ from itertools import combinations
 import numpy as np
 import pytest
 
-from socialsim import rng
-from socialsim.network import DailyEdges, Network, check_seen, count_by_group, edge_codes
+from socialsim import DailyEdges, Network, rng
+from socialsim.network import check_seen, count_by_group, edge_codes
 
 FOUR = Network(("a", "b"), np.array([0, 0, 1, 1]), np.ones((3, 4), bool), np.array([[0.4, 0.1], [0.1, 0.3]]))
 AWAY = np.array([[1, 1, 1, 1], [1, 0, 1, 1], [1, 1, 1, 1]], bool)  # Person 1 is absent on the middle day.

@@ -4,10 +4,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from socialsim import MissingLabel, Pipeline, Reporting, TargetLabelError, rng
-from socialsim.network import DailyEdges, Network, edge_codes
-from socialsim.network_metrics import summarize_edges
-from socialsim.network_observation import NetworkCell, NetworkDraw
+from socialsim import DailyEdges, MissingLabel, Network, NetworkCell, NetworkDraw, Pipeline, Reporting, TargetLabelError, rng, summarize_edges
+from socialsim.network import edge_codes
 
 DAYS, PEOPLE = 4, 24
 WORLD = np.random.default_rng(6)

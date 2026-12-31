@@ -12,6 +12,16 @@ Exposure (`actors`, `targets`) can differ in every stratum. `affinity` is any ti
 
 A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true `(i, j)` event in stratum `k` is recorded as `(a, b)`. One entry covers every stratum when the errors are the same everywhere. Expected records are the expected events multiplied by the kernel.
 
+A network says who meets whom. For two people `u` and `v` who are both present on a day:
+
+```text
+fresh[u, v] = expit(logit(probability[group u, group v]) + log(activity[u]) + log(activity[v]))
+chance today = persistence * (met yesterday) + (1 - persistence) * fresh[u, v]
+recorded = met, both people seen, and the contact kept by the pipeline
+```
+
+The first line is the whole chance on a pair's first day, and on the first day after either person was absent.
+
 ## Decisions
 
 **Errors depend on both groups.** Loss that depends on the pair biases an odds ratio even between single groups, so every stage accepts pair-specific probabilities.
@@ -64,6 +74,20 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Tracers see reported days.** `Dates` moves the infector's day of symptoms before it applies the limit on tracing, because contacts are traced back from the day that was reported.
 
+**A network is a condition of its own, and not an engine.** An engine promises the expected counts of any `World`. A network cannot: nobody meets themselves, and a pair meets at most once a day.
+
+**A persistent pair copies its last day, contact or not.** Copying only contacts would add to them. This way persistence changes how often the same pairs return, and never how many contacts are expected.
+
+**One random number for each pair and day.** It is compared with the chance above. A second one, to decide whether to copy, would tie results to the number of pairs worked on at once. Every contact is drawn before anything about recording, so recording cannot change who meets.
+
+**A contact is split half and half between its two directions.** The table then has the form that other questions expect. The halves are one observation, so totals count contacts.
+
+**A person is seen or not for a whole day.** Contacts of one person are then lost together. `Pipeline` loses contacts one by one. It must treat both directions alike and leave labels alone, because a contact has no direction and it is not clear what a wrong label for one end would mean.
+
+**Not recorded and not there are different.** `summarize_edges` compares a pair on two days only if both people were present and seen on both. It gives no answer where nobody could have been seen, and 0 where people were seen and met nobody.
+
+**`SameGroupShare` gives no error by default.** Contacts in a network can depend on each other, and one table of counts does not show how much. `standardized` still gives the usual error, for comparison.
+
 ## Assumptions and omissions
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
@@ -79,6 +103,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 - `Dispersion` is the negative binomial closest to the counts. When settings differ a lot the counts are not negative binomial, and the usual intervals are too narrow.
 - `ClusterReproduction` assumes that each cluster is a whole chain that has ended.
 - The error of a standardized share or rate is too small when most strata have no events. The coverage column shows when this matters.
+- `Network` takes presence as known and activity as fixed. Pairs are independent of each other, there is no limit on contacts, and people have no taste for a group beyond the group's own chances. An experiment on one `Network` is about those people only. Draw new ones to ask about people in general.
+- `NetworkCell` takes people to be seen or missed independently of each other, apart from outages that the caller sets.
 - Interval coverage is for the *true* value. It falls when recording is biased, even if the standard error is right.
 
 ## Reproducibility
@@ -95,3 +121,7 @@ The engine is NumPy. Move `AgentEngine` behind the same `Engine` protocol to Rus
 1. Profiling shows that the engine, and not the estimators, limits that study.
 
 Existing tests would then compare the Rust engine with the current ones.
+
+**Networks do not need it** (2026-12-31). A study with 400 people, 28 days and 1,000 repetitions took 0.3 minutes of the 10 it was allowed. [The study](../research/contact_networks/README.md#speed-and-memory) has the measurements.
+
+Memory limits groups sooner than time limits people. A kernel holds `8 * K * G**2 * (G + 1)**2` bytes for `G` groups, where `K` is 1, or the number of strata if errors differ between them. At 100 groups that is 778 MiB, or 21 GiB for 28 days, and making it takes twice as much. Keep to a few dozen groups, or fewer if loss differs by day.

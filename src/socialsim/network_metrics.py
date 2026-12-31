@@ -94,7 +94,7 @@ def summarize_edges(edges: DailyEdges, group: Array, present: Array, visible: Ar
     early = day < edges.n_days - 1
     day, left, right, codes = day[early], left[early], right[early], codes[early]
     again = seen[day + 1, left] & seen[day + 1, right]
-    returns = np.isin(codes + edges.n_people**2, edge_codes(edges))
+    returns = np.isin(codes + edges.n_people**2, edge_codes(edges), assume_unique=True)
     prior, returned = (np.bincount(day[which], minlength=edges.n_days - 1) for which in (again, returns))
 
     both = valid_day[:-1] & valid_day[1:]

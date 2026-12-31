@@ -13,12 +13,26 @@ from typing import NamedTuple
 import numpy as np
 from scipy.special import expit, gamma, logit, roots_genlaguerre
 
-from socialsim import AgentEngine, AggregateEngine, Analysis, Cell, Condition, Experiment, Groups, Pipeline, Reporting, Results, World, standardized
+from socialsim import (
+    AgentEngine,
+    AggregateEngine,
+    Analysis,
+    Cell,
+    Condition,
+    Experiment,
+    Fractions,
+    Groups,
+    Network,
+    NetworkCell,
+    Pipeline,
+    Reporting,
+    Results,
+    SameGroupShare,
+    World,
+    standardized,
+    summarize_edges,
+)
 from socialsim.arrays import Array, Generator
-from socialsim.fraction import Fractions
-from socialsim.network import Network
-from socialsim.network_metrics import SameGroupShare, summarize_edges
-from socialsim.network_observation import NetworkCell
 from socialsim.rng import stream
 
 GROUPS = ("A", "B", "C", "D")
@@ -296,7 +310,7 @@ def describe_people(network: Network, repetitions: int, seed: int = 1) -> People
 def main(argv: list[str] | None = None) -> None:
     """Run every comparison and print the tables."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repetitions", type=int, default=2_000)
+    parser.add_argument("--repetitions", type=int, default=4_000)
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
     for title, pipeline in {"Everything recorded": Pipeline(), f"Each contact recorded with chance {KEPT}": Pipeline((Reporting(KEPT),))}.items():

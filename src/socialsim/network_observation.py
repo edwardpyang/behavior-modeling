@@ -28,7 +28,9 @@ class NetworkDraw:
     def __post_init__(self) -> None:
         """Refuse records that do not belong to these contacts."""
         check_seen(self.recorded, self.visible)
-        if self.valid_day.shape != (self.latent.n_days,) or not np.all(np.isin(edge_codes(self.recorded), edge_codes(self.latent))):
+        if self.valid_day.shape != (self.latent.n_days,) or not np.all(
+            np.isin(edge_codes(self.recorded), edge_codes(self.latent), assume_unique=True)
+        ):
             raise ValueError("records must come from the contacts, with one entry of valid_day for each day")
 
 

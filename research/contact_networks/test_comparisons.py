@@ -23,9 +23,7 @@ from comparisons import (
     with_same_totals,
 )
 
-from socialsim import Pipeline, Reporting
-from socialsim.network import Network
-from socialsim.network_metrics import SameGroupShare
+from socialsim import Network, Pipeline, Reporting, SameGroupShare
 from socialsim.rng import stream
 
 # 20 people in each of four groups, by hand.

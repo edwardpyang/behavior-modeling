@@ -177,9 +177,11 @@ class Network:
 
     def _pairs(self, block: int) -> Iterator[tuple[int, Array, Array, Array]]:
         """Yield blocks of pairs: the number of the first, the people on each side, and the chance of a fresh contact."""
-        n_pairs = self._first_pairs()[-1]
-        for start in range(0, n_pairs, block):
-            left, right = self._people(np.arange(start, min(start + block, n_pairs)))
+        first = self._first_pairs()
+        for start in range(0, first[-1], block):
+            stop = min(start + block, first[-1])
+            left = np.repeat(np.arange(first.size - 1), np.diff(np.clip(first, start, stop)))
+            right = np.arange(start, stop) - first[left] + left + 1
             chance = self.probability[self.group[left], self.group[right]]
             if self.activity is not None and np.any(self.activity != 1):
                 effort = np.log(self.activity)

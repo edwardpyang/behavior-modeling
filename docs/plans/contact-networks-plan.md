@@ -1,6 +1,6 @@
 # SocialSim contact networks and incomplete observation
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 3 are built.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 4 are built, so the synthetic network can be released. Milestones 5 and 6 need hospital data whose access is not confirmed.
 
 _Original status: 📋 Not started (2026-12-31). Revised after review against [main at 83dddae](https://github.com/edwardpyang/behavior-modeling/tree/83dddae), which includes the timing work._
 
@@ -30,7 +30,7 @@ src/socialsim/network_metrics.py       NEW  mixing share and graph summaries
 tests/test_network.py                  NEW  accounting, presence and persistence
 tests/test_network_observation.py      NEW  expected counts, dependence and invariants
 tests/test_network_metrics.py          NEW  estimands and runner integration
-research/contact_networks/             NEW  audit.py, comparisons.py, benchmark.py, forecast.py, README.md and tests
+research/contact_networks/             NEW  audit.py, comparisons.py, benchmark.py, speed.py, forecast.py, README.md and tests
 docs/plans/contact-networks-plan.md    NEW  this plan
 src/socialsim/__init__.py              MOD  exports, milestone 4
 pyproject.toml                         MOD  test path for the new study, in the first milestone that adds a study test
@@ -174,7 +174,9 @@ In a separate invented bipartite fixture, give each focal person a fixed preferr
 
 **Exit check.** Confirm that uneven activity raises the false-positive rate with new people and a fixed baseline, and does not with a frozen roster. Validate the matched tables and habit checks above. For Test B, enumerate all eight three-day histories independently of the sampler. Check the four two-day probabilities for equality and the three-day contrast above. Use pooled eligible counts across independent draws and report unsupported histories. Also verify that permuting person IDs leaves the comparison unchanged in distribution. Distinguishing these two examples does not identify a unique cause in real records. Run `make check`.
 
-### 4. Release the synthetic network and decide whether Rust is justified
+### 4. Release the synthetic network and decide whether Rust is justified ✅
+
+**Decision: no Rust.** The representative workload took 0.29 of its 10 minutes and the large one 1.24, with at most 276 MiB for each process. [The study](../../research/contact_networks/README.md#speed-and-memory) has the measurements, hardware and settings.
 
 Add the exports. Test pickling, standalone imports, named streams, worker-count invariance and identical existing results. Add documentation and a runnable synthetic example.
 
@@ -262,6 +264,8 @@ In the second world, the earlier draft’s score was the error in the return fra
 - **The preference fixture is in `benchmark.py` only.** Its groups differ from those of the matched comparison, so its rates could not be compared with the others. It answers what the table of models asks of it: whether repeated group choices look like repeated pairs.
 - **"Daily shares" are the share on one day.** One day shows whether dependence between days matters. An average of daily shares would be another question.
 - **The baseline for new people is calculated, not simulated.** An integral over two random weights gives the average chance exactly, so no set of people has to be drawn to calibrate it.
+- **Timing has its own file, `speed.py`.** `benchmark.py` holds the comparisons of mechanisms, as milestone 3 says. The two have different reasons to change.
+- **The memory check counts two kernels.** Applying a stage makes a second one while the first exists. At 100 groups a process reached 1,655 MiB, twice the 778 MiB of one kernel, so a check of one kernel would have let it pass the budget.
 
 ### What the comparisons found
 
