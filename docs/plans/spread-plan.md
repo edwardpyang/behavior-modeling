@@ -1,6 +1,8 @@
 # Spread: an infection moving through a population
 
-**Status:** 📋 Not started (2026-12-31). Reviewed twice. The figures below come from scratch simulations of made-up people. Builds on `Network` from [contact networks](contact-networks-plan.md), which is not merged yet.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1 to 3 are built. The study and documentation remain.
+
+_Original status: 📋 Not started (2026-12-31). Reviewed twice._ The figures below come from scratch simulations of made-up people. Builds on `Network` from [contact networks](contact-networks-plan.md).
 
 ## Goal
 
@@ -140,13 +142,13 @@ InfectionsFit(growth: GrowthFit, interval: tuple[float, ...])
 
 Each milestone ends with `make check` and an update of the status above.
 
-|     | Milestone                        | Done when                                                                                                    |
-| --- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1   | One pair, and whole epidemics    | Draws match a separate simulation that draws every contact on every day, for all settings alone and together |
-| 2   | Early growth                     | It matches closed forms, and simulations in a population large enough not to run out                         |
-| 3   | Reports, the cell and estimators | Average reports match `recorded` before people run out; every rate above is reproduced in pattern            |
-| 4   | The study                        | It answers the four questions below with ranges, and every table says what was held equal                    |
-| 5   | Documentation                    | README example runs; design notes, limits and invariants are written; earlier results are identical          |
+|      | Milestone                        | Done when                                                                                                    |
+| ---- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1 ✅ | One pair, and whole epidemics    | Draws match a separate simulation that draws every contact on every day, for all settings alone and together |
+| 2 ✅ | Early growth                     | It matches closed forms, and simulations in a population large enough not to run out                         |
+| 3 ✅ | Reports, the cell and estimators | Average reports match `recorded` before people run out; every rate above is reproduced in pattern            |
+| 4    | The study                        | It answers the four questions below with ranges, and every table says what was held equal                    |
+| 5    | Documentation                    | README example runs; design notes, limits and invariants are written; earlier results are identical          |
 
 Milestones 1 and 2 already answer "how long does it take". They can be released alone if the rest is delayed.
 

@@ -124,6 +124,15 @@ class Network:
                 raise ValueError("activity needs one positive, finite weight per person")
             object.__setattr__(self, "activity", activity)
 
+    def chance(self, left: Array, right: Array) -> Array:
+        """Return the chance of a fresh contact on a day when both are there, for people ``left`` and ``right``."""
+        chance: Array = self.probability[self.group[left], self.group[right]]
+        if self.activity is not None and np.any(self.activity != 1):
+            effort = np.log(self.activity)
+            # Chances of 0 and 1 stay exactly that.
+            chance = expit(logit(chance) + effort[left] + effort[right])
+        return chance
+
     def expected(self, visibility: Array | None = None) -> Array:
         """Return expected contacts by day and pair of groups, [D, G, G], split between the two orientations.
 
@@ -183,9 +192,4 @@ class Network:
             stop = min(start + block, first[-1])
             left = np.repeat(np.arange(first.size - 1), np.diff(np.clip(first, start, stop)))
             right = np.arange(start, stop) - first[left] + left + 1
-            chance = self.probability[self.group[left], self.group[right]]
-            if self.activity is not None and np.any(self.activity != 1):
-                effort = np.log(self.activity)
-                # Chances of 0 and 1 stay exactly that.
-                chance = expit(logit(chance) + effort[left] + effort[right])
-            yield start, left, right, chance
+            yield start, left, right, self.chance(left, right)
