@@ -18,6 +18,7 @@ from socialsim import (
     Reporting,
     Scale,
     Share,
+    World,
     conditional_logit,
     mantel_haenszel,
     ratio_by_stage,
@@ -139,6 +140,20 @@ def test_loss_by_target_leaves_shares_alone_and_loss_by_actor_does_not(world):
     assert recorded / (1 - recorded) == pytest.approx(0.5 * truth / (1 - truth))
     (_, truth), (_, recorded) = ratio_by_stage(world, by_actor, odds)
     assert recorded == pytest.approx(truth)
+
+
+def test_loss_by_target_moves_a_share_when_groups_or_strata_with_different_losses_are_pooled():
+    by_target = Pipeline((Reporting(np.array([0.9, 0.3, 0.6])),))
+    tied = World.create(["yes", "no"], 1, [1, 1], [1, 1, 1], affinity=COUNTS[0], target_groups=SIDES.targets)
+    for versus, cancels in ((("Y",), True), (("Y", "Z"), False)):
+        (_, truth), (_, recorded) = ratio_by_stage(tied, by_target, Share("yes", "X", versus=versus))
+        assert (recorded == pytest.approx(truth)) == cancels
+
+    strata = World.create(["yes", "no"], [1, 1], [1, 1], [1, 1, 1], affinity=COUNTS, target_groups=SIDES.targets)
+    by_stratum = Pipeline((Reporting(np.array([[[0.9, 0.3, 0.6]], [[0.2, 0.3, 0.6]]])),))
+    for standard, cancels in ((STANDARD, True), (None, False)):
+        (_, truth), (_, recorded) = ratio_by_stage(strata, by_stratum, Share("yes", "X", standard=standard))
+        assert (recorded == pytest.approx(truth)) == cancels
 
 
 def test_a_rate_falls_by_exactly_what_is_not_reported(world):

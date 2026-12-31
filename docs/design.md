@@ -14,7 +14,11 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 ## Decisions
 
-**Errors depend on both groups.** Unequal recording that depends on one side only cancels out of an odds ratio. The errors that do harm depend on the pair, so every stage accepts pair-specific probabilities.
+**Errors depend on both groups.** Loss that depends on the pair biases an odds ratio even between single groups, so every stage accepts pair-specific probabilities.
+
+**Loss that depends on one side cancels from an odds ratio only if pooling allows it.** It cancels when, on that side, the question pools no groups that lose different shares of their events. It also cancels when the pooled groups differ in loss and have the same mix across the other side within each stratum, which holds when only the named pair is associated. Otherwise it does not. Take true events against X and Y of 40 and 40 for A, 50 and 10 for B, and 10 and 50 for C, and lose 80% of B's events. The odds ratio for A against B is 0.20, true and recorded. For A against B and C together it is 1.00 true and 2.60 recorded.
+
+`OddsRatio` pools all other actors and all other targets unless told otherwise. A `Scheme` also pools groups, and `within` pools strata, which matters if loss differs between them. Pooling on one side does no harm when loss depends only on the other. All of this is about the odds ratio in one stratum. When strata have different ones, loss can also change their weights in the summary, as noted below.
 
 **The two sides have their own groups.** They can be the same, as when people of the same groups are on both sides, or different, as with an outcome and a patient group. "Actor" and "target" are only names for the rows and columns.
 
@@ -28,7 +32,7 @@ A pipeline composes stages into `kernel[k, i, j, a, b]`, the chance that a true 
 
 **An estimand is required.** "Bias" means nothing without saying bias in what. `OddsRatio` also carries which actor groups are counted and how groups are recoded, because both change the question.
 
-**Shares and rates follow different rules from odds ratios.** Loss that depends on one side only cancels out of an odds ratio. For a share, only loss that depends on the target cancels. A rate falls with every unreported event, and a ratio of rates is right only if the same share of events is lost for both groups. So `recording_ratio_to_explain` and `bounds_given_recording` accept odds ratios only, and shares and rates have their own result type, `Measurement`.
+**Shares and rates follow different rules from odds ratios.** Loss that depends on the actor can cancel from an odds ratio, as above. It does not cancel from a share. Loss that depends on the target does, unless `versus` pools targets that lose different shares, or strata that do are pooled because there is no `standard`. A rate falls with every unreported event, and a ratio of rates is right only if the same share of events is lost on both sides of the ratio. So `recording_ratio_to_explain` and `bounds_given_recording` accept odds ratios only, and shares and rates have their own result type, `Measurement`.
 
 **A share divides by the records and a rate by something outside them.** The death certificate study needed the difference. Labels were wrong for people who died and right for the census, so its rates divide by a population that the errors never touch. If both came from the same records, the question would be a `Share`.
 

@@ -86,7 +86,7 @@ share      true 0.60, recorded 0.43
 rate ratio true 0.62, recorded 0.58
 ```
 
-Here half of A's events go missing, whoever the target is. That cancels from the odds ratio. It does not cancel from the share. Add `standard=weights` for a standardized figure, such as an age-adjusted rate.
+Here half of A's events go missing, whoever the target is. That cancels from the odds ratio, because B and C, which the question pools, lose the same share. If they did not, it might not cancel: see [the design notes](docs/design.md#decisions). It does not cancel from the share. Add `standard=weights` for a standardized figure, such as an age-adjusted rate.
 
 ### What the records can never tell you
 

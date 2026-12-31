@@ -85,6 +85,8 @@ Each ends with `make check`.
 | `actor` and `target` differ in argument order between `Share` and `Rate`       | `Rate` needs no actor, so it comes last. Use keywords in the examples                                                            |
 | Saved results                                                                  | Manifests of odds-ratio experiments keep the same checksum, so schema 2 stands                                                   |
 
+Corrected later: an error that depends on the actor only cancels from an odds ratio if the actor groups that it pools lose the same share, or have the same mix of targets. See [review fixes](review-fixes-plan.md).
+
 ## Assumptions
 
 - The population that a rate divides by is right. When it comes from the same faulty records, use `Share`.

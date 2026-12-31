@@ -1,6 +1,6 @@
 # Fixes from an outside review
 
-**Status:** ⏳ Partially implemented (2026-12-30). Item 1 is done. Items 2 to 5 are not started.
+**Status:** ⏳ Partially implemented (2026-12-30). Items 1 and 2 are done. Items 3 to 5 are not started.
 
 _Original status: 📋 Not started (2026-12-30)._
 
@@ -19,7 +19,7 @@ Out: models of perception, persistent people on both sides, encounters, networks
 |     | Finding                                                                       | Done when                                                                                          |
 | --- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | ✅  | 1. The order of groups changes results when people have habits                | Marginals match for every habit, and agreement between events matches a closed form in every order |
-| 📋  | 2. "Loss on one side cancels from an odds ratio" is stated too broadly        | The condition is stated wherever the claim is made, and the counterexample is a test               |
+| ✅  | 2. "Loss on one side cancels from an odds ratio" is stated too broadly        | The condition is stated wherever the claim is made, and the counterexample is a test               |
 | 📋  | 3. The referrals study says that more data could never separate two causes    | It shows a pair that differs slightly and a pair that is exactly the same                          |
 | 📋  | 4. An undefined truth is scored as 0% coverage                                | Bias and coverage are undefined too, and missing errors and p-values are counted apart             |
 | 📋  | 5. The COVID-19 study calls exposures contacts, and trusts a p-value too much | The wording matches the source, and the text says how little clustering would undo the result      |
@@ -57,3 +57,15 @@ Risks found while planning, and what was done:
 | `covid_contacts`, coverage at 25% and at 10%                 | 87.9%, 94.4% | 89.5%, 94.6% |
 
 Of the 32 rates in `repeat_people`, none moved by more than 1.8 standard errors. A separate run of the two COVID-19 cells with 20,000 repetitions gave 88.9% before and 88.3% after, and 94.4% and 94.2% (each ±0.4 points).
+
+### 2. When one-sided loss cancels
+
+**Found.** With true events A 40 and 40, B 50 and 10, C 10 and 50, and B recorded 20% of the time, A against B is 0.20 true and recorded. A against B and C is 1.00 true and 2.60 recorded.
+
+**The condition.** For one stratum and loss `r[i]` by actor, the row for A is multiplied by `r[A]` in both columns, which cancels. The row for the pooled others is multiplied by their average rate among events with the target in one column, and among events with the comparison groups in the other. So loss cancels exactly when those two averages are equal. They are if the pooled groups share one rate, or have the same mix in both columns. The same holds with the sides swapped, and for strata that `within` merges.
+
+**Not overcorrected.** Loss by target cancels however many actors are pooled, as long as the comparison is with one target group or with several that lose the same share. When only the named pair is associated, as in the README example and the shared test world, one-sided loss cancels whatever is pooled.
+
+**Changed.** The design notes, the docstrings of `Share`, `recording_ratio_to_explain` and `bounds_given_recording`, the README example and the crash study. No figure moved.
+
+**Studies.** `crash_records` compares single road users and two kinds of crash, so its claim was right. It now says why, and that pooling the other two road users would move the ratio from 6.6 to 6.9. No other study used the claim. `superspreading` and `covid_contacts` say that missing cases evenly does little harm, which is about other quantities and was checked separately.

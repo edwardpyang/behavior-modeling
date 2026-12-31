@@ -30,8 +30,8 @@ So the two sources describe cyclists very differently. This is the share of each
 
 - **The comparison reverses.** In hospital records, a cyclist's odds of having been hurt without a collision are 3.2 times a motorcyclist's. In police records they are 0.45 times. Against car occupants the odds ratio goes from 11.2 to 0.80.
 - **The usual correction changes nothing.** Weighting each road user by how often police record them restores the number of cyclists, and leaves the 9% as it was.
-- **Neither side's gap alone causes this.** If recording depended only on the road user, or only on the kind of crash, the odds ratio would still be 3.2. The harm comes from the combination.
-- **A share is easier to distort than an odds ratio.** If recording depended only on the kind of crash, the odds ratios would be right and the 61% would still be recorded as 36%.
+- **Neither side's gap alone causes this.** If recording depended only on the road user, or only on the kind of crash, the odds ratio would still be 3.2. The harm comes from the combination. This holds because the comparison is between two road users and two kinds of crash. If motorcyclists and car occupants were pooled, recording that depended only on the road user would move the ratio, though only from 6.6 to 6.9.
+- **A share is easier to distort than an odds ratio.** If recording depended only on the kind of crash, these odds ratios would be right and the 61% would still be recorded as 36%.
 - **A smaller dataset would still mislead.** In one simulated year for a region with a tenth of England's admissions, police records give a ratio significantly *below* 1 against motorcyclists in 69% of datasets, and never significantly above 1. Hospital records give one significantly above 1 every time.
 
 ## Limits

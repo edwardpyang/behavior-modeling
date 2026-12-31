@@ -120,7 +120,9 @@ class Share:
     ``standard``: one weight per stratum. The result is then what the share would be if events were spread over
     strata in that way. Default: pool the strata, so a different mix of strata changes the share.
 
-    Loss that depends on the actor alone cancels from an odds ratio. It does not cancel here.
+    Loss that depends on the actor alone does not cancel here. It does cancel from an odds ratio that pools no
+    actor groups with different losses. Loss that depends on the target alone cancels here, unless ``versus``
+    pools target groups with different losses, or strata with different losses are pooled for lack of ``standard``.
     """
 
     actor: str

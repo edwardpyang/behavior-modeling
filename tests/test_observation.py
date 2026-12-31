@@ -7,9 +7,11 @@ from socialsim import (
     AgentEngine,
     AggregateEngine,
     MissingLabel,
+    OddsRatio,
     Pipeline,
     Reporting,
     TargetLabelError,
+    World,
     complete_cases,
     equivalent_null,
     mantel_haenszel,
@@ -37,9 +39,64 @@ def test_missing_label_rates():
 
 
 def test_uniform_and_one_sided_recording_do_not_bias_the_odds_ratio(world):
+    # B and C are pooled and recorded at different rates, which is safe here because neither is tied to any target.
     for prob in (0.4, np.array([[0.9, 0.3, 0.6]] * 3), np.array([[0.9, 0.3, 0.6]] * 3).T):
         rows = ratio_by_stage(world, Pipeline((Reporting(prob),)), ASK)
         assert rows[1][1] == pytest.approx(rows[0][1])
+
+
+def one_table(events, targets=("X", "Y")):
+    return World.create("ABC", 1, [1, 1, 1], np.ones(len(targets)), affinity=events, target_groups=targets)
+
+
+def test_loss_by_actor_does_not_cancel_when_pooled_actors_lose_different_shares():
+    mixed = one_table([[40, 40], [50, 10], [10, 50]])
+    loses_b = Pipeline((Reporting(np.array([[1], [0.2], [1]])),))
+    (_, true), (_, recorded) = ratio_by_stage(mixed, loses_b, OddsRatio("A", "X", actors_counted=("A", "B")))
+    assert true == pytest.approx(0.2)
+    assert recorded == pytest.approx(true)
+    (_, true), (_, recorded) = ratio_by_stage(mixed, loses_b, OddsRatio("A", "X"))
+    assert true == pytest.approx(1)
+    assert recorded == pytest.approx(40 / 40 * (10 * 0.2 + 50) / (50 * 0.2 + 10))
+    assert recorded == pytest.approx(2.6)
+
+
+TIED = [[40, 40, 5], [50, 10, 20], [10, 50, 30]]  # Every pair of groups is associated.
+BY_ACTOR, BY_TARGET = np.array([[0.9], [0.2], [0.7]]), np.array([0.9, 0.2, 0.7])
+
+
+@pytest.mark.parametrize(
+    ("counted", "versus", "prob", "cancels"),
+    [
+        (("A", "B"), ("Y",), BY_ACTOR, True),
+        (("A", "B"), ("Y",), BY_TARGET, True),
+        (None, ("Y",), BY_TARGET, True),  # Pooling actors is harmless when loss depends on the target.
+        (("A", "B"), None, BY_ACTOR, True),
+        (None, ("Y",), BY_ACTOR, False),
+        (("A", "B"), None, BY_TARGET, False),
+        (None, None, np.array([[0.9], [0.2], [0.2]]), True),  # The pooled actors lose the same share.
+        (None, None, np.array([0.9, 0.2, 0.2]), True),
+    ],
+)
+def test_one_sided_loss_cancels_unless_groups_with_different_losses_are_pooled(counted, versus, prob, cancels):
+    question = OddsRatio("A", "X", versus=versus, actors_counted=counted)
+    (_, true), (_, recorded) = ratio_by_stage(one_table(TIED, ("X", "Y", "Z")), Pipeline((Reporting(prob),)), question)
+    assert (recorded == pytest.approx(true)) == cancels
+
+
+def test_one_sided_loss_cancels_when_the_pooled_groups_have_the_same_mix():
+    same_mix = one_table([[40, 40], [50, 10], [25, 5]])
+    (_, true), (_, recorded) = ratio_by_stage(same_mix, Pipeline((Reporting(BY_ACTOR),)), OddsRatio("A", "X"))
+    assert recorded == pytest.approx(true) != pytest.approx(1)
+
+
+def test_loss_that_differs_between_strata_matters_only_if_they_are_merged():
+    world = World.create("AB", [100, 100], [[0.8, 0.2], [0.3, 0.7]], [[0.7, 0.3], [0.2, 0.8]], target_groups=["X", "Y"])
+    by_stratum = Pipeline((Reporting(np.array([0.9, 0.2])[:, None, None]),))
+    (_, true), (_, recorded) = ratio_by_stage(world, by_stratum, OddsRatio("A", "X"))
+    assert recorded == pytest.approx(true) == pytest.approx(1)
+    (_, true), (_, recorded) = ratio_by_stage(world, by_stratum, OddsRatio("A", "X", within=np.zeros(2)))
+    assert recorded != pytest.approx(true, rel=0.1)
 
 
 def test_pair_dependent_recording_biases_by_exactly_the_recording_ratio(world):
