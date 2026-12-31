@@ -90,15 +90,25 @@ class Analysis:
         estimator = self.estimator or self.estimand.estimator
         return estimator(self.estimand.tables(records, groups))[:3]
 
+    def recorded(self, records: Array, groups: Groups) -> float:
+        """Return the answer in unlimited records.
+
+        Usually that is the estimand's value in them. An estimand whose records hold no answer until a method
+        interprets them sets ``needs_method``, and then it is what this analysis finds.
+        """
+        if getattr(self.estimand, "needs_method", False):
+            return self.estimand.scale.undo(self.estimate(records, groups)[0])
+        return self.estimand.value(records, groups)
+
 
 class Summary(NamedTuple):
     """How one analysis did in one cell.
 
     ``measure`` says what is estimated. ``truth`` is its true value and ``recorded`` is what unlimited records
-    would show. ``bias`` is the mean estimate minus the truth, on the log scale, or the logit scale for a
-    single share. ``coverage`` is the share of 95% intervals that hold the truth. Both are NaN when the truth is
-    undefined or at an end of the scale, such as an infinite dispersion or a share of 0, because no estimate can be
-    near it. ``rejection`` is the share of p-values below the level.
+    would show, to this analysis if methods can disagree about them. ``bias`` is the mean estimate minus the truth,
+    on the log scale, or the logit scale for a single share. ``coverage`` is the share of 95% intervals that hold
+    the truth. Both are NaN when the truth is undefined or at an end of the scale, such as an infinite dispersion or
+    a share of 0, because no estimate can be near it. ``rejection`` is the share of p-values below the level.
 
     ``failed`` counts repetitions with no estimate, which the other columns leave out. ``no_error`` counts estimates
     without a standard error, which coverage leaves out. ``no_p`` counts estimates without a p-value, which rejection
@@ -214,8 +224,8 @@ class Experiment:
             expected, records = cell.truth(), cell.recorded()
             for column, (name, analysis) in enumerate(self.analyses.items()):
                 estimates[cell_name, name] = stacked[:, row, column]
-                value = analysis.estimand.value
-                truth[cell_name, name] = value(expected, cell.groups), value(records, cell.groups)
+                value = analysis.estimand.value(expected, cell.groups)
+                truth[cell_name, name] = value, analysis.recorded(records, cell.groups)
         estimands = {name: analysis.estimand for name, analysis in self.analyses.items()}
         return Results(estimates, truth, estimands, self.manifest())
 

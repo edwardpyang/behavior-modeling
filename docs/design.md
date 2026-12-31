@@ -58,6 +58,12 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Unevenness needs a source.** The same mean and dispersion can come from settings that differ or from people who differ (`Outbreak.person`). Complete records of totals look alike, and incomplete tracing changes them in different ways. Do not assume one without saying so.
 
+**Expected dates are exact too.** Infection has a continuous time, and records hold whole days. The chance of each pair of days comes from one integral over the time of day. Every error in `Dates` is then a linear change to a table of days, so no simulation is needed to say what unlimited records show.
+
+**Sometimes records have no answer until a method interprets them.** A table of windows does not contain a share of infections before symptoms. Methods disagree about it even with unlimited data. `ShareBefore` and `MeanIncubation` therefore set `needs_method`, and `recorded` is then what each analysis would find. For every other question it is the estimand's own value in the records.
+
+**Tracers see reported days.** `Dates` moves the infector's day of symptoms before it applies the limit on tracing, because contacts are traced back from the day that was reported.
+
 ## Assumptions and omissions
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
@@ -67,6 +73,9 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - `Rate` treats its population as known and right.
 - `Outbreak` has no time, no immunity, and no limit on contacts except `most` for each setting. Tracing one link does not depend on others.
+- `Pairs` takes the time of infection and the incubation period as independent, and the same throughout an outbreak. Infectors who never have symptoms have no place in it. Generation times are left out, because they need the infector's own time of infection.
+- `Dates` errs in the infector's day of symptoms only. Any day in a window is equally likely before a method weighs it.
+- `fit_times` assumes that pairs are independent and that none are missing because of their dates. `Pairs(together=...)` shows what shared events do to its intervals.
 - `Dispersion` is the negative binomial closest to the counts. When settings differ a lot the counts are not negative binomial, and the usual intervals are too narrow.
 - `ClusterReproduction` assumes that each cluster is a whole chain that has ended.
 - The error of a standardized share or rate is too small when most strata have no events. The coverage column shows when this matters.
