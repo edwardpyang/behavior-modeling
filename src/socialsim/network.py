@@ -1,0 +1,191 @@
+"""Who meets whom each day, among people who persist and can keep meeting the same person."""
+
+from collections.abc import Iterator
+from dataclasses import KW_ONLY, dataclass
+
+import numpy as np
+from scipy.special import expit, logit
+
+from socialsim.arrays import Array, Generator
+
+BLOCK_PAIRS = 2**18  # Pairs of people worked on at once. It limits memory and never changes a result.
+
+
+@dataclass(frozen=True)
+class DailyEdges:
+    """Pairs of people who met, one entry per pair and day, sorted by day, left and right.
+
+    ``left`` is always the smaller number of the two, because a contact has no direction. ``n_days`` and ``n_people``
+    keep the days without contacts and the people without any.
+    """
+
+    day: Array
+    left: Array
+    right: Array
+    _: KW_ONLY
+    n_days: int
+    n_people: int
+
+    def __post_init__(self) -> None:
+        """Refuse impossible, repeated or unsorted entries."""
+        if self.n_days < 1 or self.n_people < 1:
+            raise ValueError("n_days and n_people must be at least 1")
+        for name in ("day", "left", "right"):
+            values = np.asarray(getattr(self, name))
+            if values.ndim != 1 or (values.size and values.dtype.kind not in "iu"):
+                raise ValueError(f"{name} must be a list of whole numbers")
+            object.__setattr__(self, name, values.astype(int))
+        if not len(self.day) == len(self.left) == len(self.right):
+            raise ValueError("day, left and right need one entry for each contact")
+        if np.any((self.day < 0) | (self.day >= self.n_days)):
+            raise ValueError("day must be from 0 to n_days - 1")
+        if np.any((self.left < 0) | (self.left >= self.right) | (self.right >= self.n_people)):
+            raise ValueError("each contact needs 0 <= left < right < n_people")
+        if np.any(np.diff(edge_codes(self)) <= 0):
+            raise ValueError("contacts must be sorted by day, left and right, without repeats")
+
+
+def edge_codes(edges: DailyEdges) -> Array:
+    """Return one number for each pair and day. The same pair one day later is ``n_people**2`` higher."""
+    codes: Array = (edges.day * edges.n_people + edges.left) * edges.n_people + edges.right
+    return codes
+
+
+def check_seen(edges: DailyEdges, seen: Array) -> None:
+    """Raise if ``seen``, [D, N], has another shape, or lacks anyone who has a contact that day."""
+    if seen.shape != (edges.n_days, edges.n_people):
+        raise ValueError(f"contacts cover {(edges.n_days, edges.n_people)} days and people, not {seen.shape}")
+    if not np.all(seen[edges.day, edges.left] & seen[edges.day, edges.right]):
+        raise ValueError("someone has a contact on a day when they are absent or not visible")
+
+
+def _both_ways(counts: Array) -> Array:
+    """Split each contact half and half between its two orientations. One within a group stays whole."""
+    halves: Array = (counts + counts.swapaxes(-1, -2)) / 2
+    return halves
+
+
+def count_by_group(edges: DailyEdges, group: Array, n_groups: int) -> Array:
+    """Count contacts by day and pair of groups, [D, G, G], split half and half between the two orientations.
+
+    The halves describe one contact. They are not two observations.
+    """
+    place = (edges.day * n_groups + group[edges.left]) * n_groups + group[edges.right]
+    return _both_ways(np.bincount(place, minlength=edges.n_days * n_groups**2).reshape(-1, n_groups, n_groups))
+
+
+@dataclass(frozen=True)
+class Network:
+    """People who meet in pairs, at most once a day.
+
+    ``groups``: names. ``group``: each person's place in them, [N].
+    ``present``: who is there on each day, [D, N], True or False.
+    ``probability``: chance that two people who are both there meet on a day, by group, [G, G].
+    ``persistence``: chance that a pair repeats what it did the day before, whether it met or not. Otherwise it draws
+    afresh. A pair starts afresh after a day on which either was absent. This makes contacts repeat and does not
+    change how many are expected.
+    ``activity``: one positive weight per person, [N]. Each multiplies the odds of a fresh contact. Default: all ones.
+
+    Pairs do not affect each other. There is no limit on a person's contacts, no space, and no personal taste for a
+    group. Days hold no order of events and no durations.
+    """
+
+    groups: tuple[str, ...]
+    group: Array
+    present: Array
+    probability: Array
+    persistence: float = 0.0
+    _: KW_ONLY
+    activity: Array | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse impossible values."""
+        groups, group, present = tuple(self.groups), np.array(self.group), np.array(self.present)
+        probability = np.array(self.probability, float)
+        size = len(groups)
+        if not size or len(set(groups)) != size:
+            raise ValueError("groups needs unique names")
+        if group.ndim != 1 or not group.size or group.dtype.kind not in "iu" or np.any((group < 0) | (group >= size)):
+            raise ValueError("group needs the place of each person's group in groups")
+        if present.dtype != bool or present.ndim != 2 or not len(present) or present.shape[1] != group.size:
+            raise ValueError("present must be True or False for each day and person, [D, N]")
+        if probability.shape != (size, size) or not np.all((probability >= 0) & (probability <= 1)):
+            raise ValueError("probability must lie in [0, 1] for each pair of groups, [G, G]")
+        # Exactly, because uneven activity can turn a tiny difference into a large one.
+        if not np.array_equal(probability, probability.T):
+            raise ValueError("probability must be exactly symmetric, because a contact has no direction")
+        if not 0 <= self.persistence <= 1:
+            raise ValueError("persistence must lie in [0, 1]")
+        for name, value in {"groups": groups, "group": group, "present": present, "probability": probability}.items():
+            object.__setattr__(self, name, value)
+        if self.activity is not None:
+            activity = np.array(self.activity, float)
+            if activity.shape != group.shape or not np.all((activity > 0) & np.isfinite(activity)):
+                raise ValueError("activity needs one positive, finite weight per person")
+            object.__setattr__(self, "activity", activity)
+
+    def expected(self, visibility: Array | None = None) -> Array:
+        """Return expected contacts by day and pair of groups, [D, G, G], split between the two orientations.
+
+        With ``visibility``, [D, N], count only contacts whose two people are both seen, each with their own chance.
+        """
+        weight = self.present if visibility is None else self.present * visibility
+        size = len(self.groups)
+        counts = np.zeros((len(weight), size**2))
+        for _, left, right, chance in self._pairs(BLOCK_PAIRS):
+            place = self.group[left] * size + self.group[right]
+            for day, seen in enumerate(weight):
+                counts[day] += np.bincount(place, chance * seen[left] * seen[right], size**2)
+        return _both_ways(counts.reshape(-1, size, size))
+
+    def draw(self, generator: Generator, block: int = BLOCK_PAIRS) -> DailyEdges:
+        """Draw every contact.
+
+        Each pair uses one random number on each day, in a fixed order, even when someone is absent. So ``block``, the
+        number of pairs worked on at once, does not change the result. Time grows with the square of the number of
+        people. Memory grows with the contacts and ``block``.
+        """
+        n_days, n_people = self.present.shape
+        whole = list(self._pairs(block)) if self._first_pairs()[-1] <= block else None
+        absent = np.zeros(n_people, bool)
+        met, found = np.zeros(0, int), []
+        for day, here in enumerate(self.present):
+            stayed = here & (self.present[day - 1] if day else absent)
+            today = [np.zeros(0, int)]
+            for start, left, right, chance in whole or self._pairs(block):
+                before = np.zeros(left.size, bool)
+                before[met[slice(*np.searchsorted(met, (start, start + left.size)))] - start] = True
+                repeat = np.where(stayed[left] & stayed[right], self.persistence, 0)
+                contact = generator.random(left.size) < repeat * before + (1 - repeat) * chance
+                today.append(start + np.flatnonzero(contact & here[left] & here[right]))
+            met = np.concatenate(today)
+            found.append(met)
+        left, right = self._people(np.concatenate(found))
+        return DailyEdges(np.repeat(np.arange(n_days), [len(pairs) for pairs in found]), left, right, n_days=n_days, n_people=n_people)
+
+    def _first_pairs(self) -> Array:
+        """Return the number of the first pair in which each person is on the left, [N]. The last is the number of pairs."""
+        size = self.group.size
+        person = np.arange(size)
+        first: Array = person * (2 * size - person - 1) // 2
+        return first
+
+    def _people(self, pair: Array) -> tuple[Array, Array]:
+        """Return the two people of each numbered pair. Pairs run (0, 1), (0, 2), ..., (1, 2), ..."""
+        first = self._first_pairs()
+        left = np.searchsorted(first, pair, side="right") - 1
+        return left, pair - first[left] + left + 1
+
+    def _pairs(self, block: int) -> Iterator[tuple[int, Array, Array, Array]]:
+        """Yield blocks of pairs: the number of the first, the people on each side, and the chance of a fresh contact."""
+        first = self._first_pairs()
+        for start in range(0, first[-1], block):
+            stop = min(start + block, first[-1])
+            left = np.repeat(np.arange(first.size - 1), np.diff(np.clip(first, start, stop)))
+            right = np.arange(start, stop) - first[left] + left + 1
+            chance = self.probability[self.group[left], self.group[right]]
+            if self.activity is not None and np.any(self.activity != 1):
+                effort = np.log(self.activity)
+                # Chances of 0 and 1 stay exactly that.
+                chance = expit(logit(chance) + effort[left] + effort[right])
+            yield start, left, right, chance

@@ -1,4 +1,4 @@
-.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic clean
+.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks clean
 
 # Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
 # rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
@@ -54,6 +54,12 @@ study-superspreading:
 # About ten minutes. Without PAIRS, a copy of the published file, it uses a made-up outbreak.
 study-presymptomatic:
 	uv run python research/presymptomatic/presymptomatic.py --workers $(WORKERS) $(if $(PAIRS),--pairs $(PAIRS))
+
+# About two minutes. It leaves out speed.py, which times the simulations and takes about five.
+study-contact-networks:
+	uv run python research/contact_networks/comparisons.py --workers $(WORKERS)
+	uv run python research/contact_networks/benchmark.py
+	uv run python research/contact_networks/forecasts.py --workers $(WORKERS)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

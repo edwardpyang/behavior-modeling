@@ -1,6 +1,6 @@
 # socialsim v1 plan
 
-**Status:** ⏳ Partially implemented (2026-12-30). Milestones 1–6 are done. Milestone 7 is not started.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestones 1–6 are done. Milestone 7 is partly done, in [its own plan](contact-networks-plan.md): networks work, without Rust, and have been tried on made-up data only.
 
 ## Goal
 
@@ -14,15 +14,15 @@ Out of v1: language-model agents, GPUs, distributed execution, pedestrian physic
 
 ## Milestones
 
-|     | Milestone                                    | Done when                                                                                   |
-| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| ✅  | 1. World, pipeline, aggregate engine         | Expected and simulated records agree                                                        |
-| ✅  | 2. Estimands and estimators                  | Mantel-Haenszel and conditional logit match statsmodels                                     |
-| ✅  | 3. Agent engine                              | Means match the aggregate engine for every setting, and variances when there is no habit    |
-| ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                        |
-| ✅  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository |
-| ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                          |
-| 📋  | 7. Networks or adaptive behavior             | A study needs them. Decide on Rust here, by the rule in [design.md](../design.md)           |
+|     | Milestone                                    | Done when                                                                                                           |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| ✅  | 1. World, pipeline, aggregate engine         | Expected and simulated records agree                                                                                |
+| ✅  | 2. Estimands and estimators                  | Mantel-Haenszel and conditional logit match statsmodels                                                             |
+| ✅  | 3. Agent engine                              | Means match the aggregate engine for every setting, and variances when there is no habit                            |
+| ✅  | 4. Experiments, identifiability, first study | Results do not depend on worker count; `research/repeat_people` runs                                                |
+| ✅  | 5. Real-count check                          | A published power table is reproduced from real stratum counts held outside this repository                         |
+| ✅  | 6. Second application                        | An unrelated question fits. It needed two interface changes, below                                                  |
+| ⏳  | 7. Networks or adaptive behavior             | [Contact networks](contact-networks-plan.md) are built and do not need Rust. A study of real records waits for data |
 
 Contagion is the first such need. It was planned and built separately in [transmission](transmission-plan.md), and did not need a network.
 

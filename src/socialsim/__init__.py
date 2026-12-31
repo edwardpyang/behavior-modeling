@@ -15,6 +15,9 @@ from socialsim.estimate import (
 from socialsim.experiment import Analysis, Cell, Condition, Experiment, Results, Summary
 from socialsim.fraction import Fractions, Measurement, Rate, Share, standardized
 from socialsim.identify import bounds_given_recording, equivalent_null, ratio_by_stage, recording_ratio_to_explain
+from socialsim.network import DailyEdges, Network
+from socialsim.network_metrics import SameGroupShare, summarize_edges
+from socialsim.network_observation import NetworkCell, NetworkDraw
 from socialsim.observe import ActorLabelError, MissingLabel, Pipeline, Reporting, Stage, TargetLabelError, complete_cases
 from socialsim.onset import (
     AskedOfPairs,
@@ -96,4 +99,10 @@ __all__ = [
     "window_end",
     "window_middle",
     "window_start",
+    "DailyEdges",
+    "Network",
+    "NetworkCell",
+    "NetworkDraw",
+    "SameGroupShare",
+    "summarize_edges",
 ]

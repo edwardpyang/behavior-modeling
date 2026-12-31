@@ -153,6 +153,42 @@ outbreak growing 20% a day  joint fit 0.83, start of window 0.83, end 0.64
 
 These are answers from unlimited records, so more data would not bring the methods together. With real pairs, use `PairRecords.create` and `fit_times`, and `share_bounds` for what the days say without a model.
 
+### Networks
+
+Who meets whom, when the same people come back every day? A `Network` names both people in every contact, and a `NetworkCell` says who was seen. Pairs can repeat what they did the day before, which leaves the expected contacts alone:
+
+```python
+present = np.ones((14, 60), bool)  # 60 people on 14 days, all present
+seen = np.ones((14, 60))
+group = np.repeat([0, 1], 30)
+unequal = np.where(group == 0, 0.4, 1.0) * seen  # people in A are seen on 40% of days
+chance = np.array([[0.2, 0.05], [0.05, 0.2]])  # that two people meet on a day, by group
+fresh, repeating = (Network(("A", "B"), group, present, chance, persistence) for persistence in (0.0, 0.6))
+cells = {
+    "new contacts every day": NetworkCell(fresh, seen),
+    "contacts that repeat": NetworkCell(repeating, seen),
+    "A often not seen": NetworkCell(fresh, unequal),
+}
+naive = Analysis(SameGroupShare(), standardized)  # its error takes contacts as independent
+print(Experiment(cells, {"naive": naive}, repetitions=500, seed=1).run().table())
+
+for name in ("new contacts every day", "contacts that repeat"):
+    draw = cells[name].draw_edges(np.random.default_rng(1))
+    found = summarize_edges(draw.recorded, group, present, draw.visible, draw.valid_day)
+    print(f"{name}: {np.mean(found['repeat_share']):.0%} of pairs meet again the next day")
+```
+
+```text
+cell                    analysis  measure           truth  recorded  bias    coverage  rejected  failed
+new contacts every day  naive     same-group share  0.795  0.795     +0.001  95.8%     -         0
+contacts that repeat    naive     same-group share  0.795  0.795     -0.000  74.0%     -         0
+A often not seen        naive     same-group share  0.795  0.849     +0.375  0.2%      -         0
+new contacts every day: 17% of pairs meet again the next day
+contacts that repeat: 68% of pairs meet again the next day
+```
+
+Repeated contacts leave the estimate right and its interval too narrow. Unequal recording moves the estimate itself.
+
 ## Two engines
 
 | Engine            | Events                                         | Use it for                                       |
@@ -184,7 +220,11 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. A fitted curve gives 78%, and grouping pairs that may not be independent widens its interval to 65% to 95%. There are signs that the share rose during the outbreak, but they depend on how the pairs are divided.
 
-The next two studies use made-up data.
+The next three studies use made-up data.
+
+### What does knowing both people in a contact add?
+
+[research/contact_networks](research/contact_networks/README.md) compares networks with engines that know only groups, or one person at a time. When pairs kept meeting, the usual interval missed the truth in 30% of datasets and not 5%. Uneven activity did the same harm only when each dataset had new people. It also made the same pairs meet again without any memory.
 
 ### Do repeat people break the usual test?
 
@@ -196,8 +236,9 @@ The next two studies use made-up data.
 
 ## Limits
 
-- Events in a stratum depend on group, zone and habit only. There are no networks, movement or adaptive behavior yet.
-- Outbreaks have no immunity or network of contacts. They say how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
+- Events in a stratum depend on group, zone and habit only. There is no movement or adaptive behavior yet.
+- A `Network` has contacts once a day at most, without order or duration, and nothing spreads through it. Its cost grows with the square of the number of people.
+- Outbreaks have no immunity, and do not use networks. They say how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
 
