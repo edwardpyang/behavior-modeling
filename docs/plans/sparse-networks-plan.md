@@ -1,44 +1,53 @@
 # Sparse generation of daily social contacts
 
-**Status:** 📋 Not started (2026-12-31). Follows [PR #3](https://github.com/edwardpyang/behavior-modeling/pull/3), reviewed at [e38d38e](https://github.com/edwardpyang/behavior-modeling/tree/e38d38e6897659261a3c86fb285ca3de4d4feb1f).
+**Status:** 📋 Not started (2026-12-31). Follows [PR #3](https://github.com/edwardpyang/behavior-modeling/pull/3), reviewed at [26b6498](https://github.com/edwardpyang/behavior-modeling/tree/26b649871eac5b6cf92eb9a41e7ee79d3f654982).
 
 ## Goal
 
-Generate the same distribution of daily social contacts as `Network` while skipping most pairs that never meet. Measure when this improves an entire experiment, including expected counts, observation, scoring and memory.
+Use graph-tool to accelerate daily contact generation while preserving the distribution of histories and records produced by `Network`. Decide whether to ship the optional backend by timing complete SocialSim experiments, including exact expected counts.
 
 ## Scope and decision
 
-- Add an opt-in NumPy implementation. Keep `Network` as the default, reference and replay path for existing studies. No new dependencies, automatic backend selection or changes to existing saved configurations.
-- Cover binary undirected contacts, persistence of contacts and noncontacts, known attendance, fixed activity weights and the existing observation pipeline. Keep group labels, isolated people, days with no contacts and sorted unique edges.
-- Use invented fixtures only. Forecast fitting, spatial restrictions, a new behavioral model, changes to the recording kernel, Rust and GPU code are outside this change. Evaluate hardware options after measuring the remaining cost.
-- Start from the [contact network plan](contact-networks-plan.md). This work can proceed independently of its external data audit and forecasts.
+- Keep NumPy's `Network` as the default, reference and replay path. Offer one explicit accelerator, `SparseNetwork`, backed by graph-tool. Existing installs, configurations and saved results stay usable without graph-tool.
+- Give graph-tool one job, sampling fresh binary, undirected proposals. SocialSim owns attendance, persistence of both contacts and noncontacts, reproducibility, expected counts, observation and scoring.
+- Defer a second sparse sampler, automatic backend selection, Rust, GPU acceleration and changes to the observation kernel. Continue independently of the [contact network plan](contact-networks-plan.md)'s external data audit and forecasts. Use synthetic fixtures only.
 
-### Why measure this now?
+### Why graph-tool?
 
-A scratch NumPy prototype generated contacts on invented eight-group rosters with 28 days, constant presence, unit activity and persistence 0.64. The first two rows use within-group probability 0.08 and between-group probability 0.02. The last row divides both by five.
+The scratch prototype used graph-tool 4.8 on one CPU thread. It included changing attendance, run tracking and conversion to sorted `DailyEdges`. All fixtures below were invented, with eight groups, 28 days and persistence 0.64. Times are medians of three fresh-process draws and memory is the highest process peak across those draws, except for the last row, which has one draw. Timings exclude interpreter startup, imports, observation and expectations.
 
-| People | Density  | Current draw | Prototype draw | Ratio of medians |
-| -----: | -------- | -----------: | -------------: | ---------------: |
-|    400 | Original |      51.1 ms |        37.8 ms |            1.35× |
-|  2,000 | Original |   1,696.1 ms |       307.7 ms |             5.5× |
-|  2,000 | Lower    |   1,987.7 ms |       111.6 ms |            17.8× |
+|  People | Attendance and activity | Backend     |    Draw | Peak RSS |
+| ------: | ----------------------- | ----------- | ------: | -------: |
+|   2,000 | 70%, Gamma              | Dense NumPy | 3.748 s |  124 MiB |
+|   2,000 | 70%, Gamma              | graph-tool  | 0.192 s |  125 MiB |
+|  10,000 | Full, unit              | graph-tool  | 0.547 s |  196 MiB |
+|  10,000 | 70%, Gamma              | graph-tool  | 0.555 s |  162 MiB |
+| 100,000 | Full, unit              | graph-tool  | 5.850 s |  873 MiB |
+| 100,000 | 70%, Gamma              | graph-tool  | 9.302 s |  536 MiB |
 
-These are exploratory medians of five timed draws after one warm-up on the same CPU environment. They exclude observation and scoring. The prototype sampled returning pairs directly and relied on everybody being present. The schedule-independent design below adds work. Remeasure it from scratch and publish regressions as well as improvements.
+For 2,000 people, the within-group and between-group probabilities were 0.016 and 0.004. Larger cases used a 4:1 ratio calibrated to ten expected contacts per person per day with full attendance and unit weights. The weighted cases kept those base probabilities, drew fixed Gamma activity (shape 0.5, scale 2) and sampled attendance independently by person and day. Actual output sizes differ.
+
+At 2,000 people the dense median divided by the graph-tool median was 19.5×. A custom NumPy prototype was faster with full attendance and unit weights at 100,000 people (5.08 s), but covered only uniform activity. Choose graph-tool to cover both cases with one sampler. Recheck the choice after integration.
+
+In a separate 10,000-person weighted run with one full-day recording outage and 80% retention, drawing, recording and aggregating took 0.76 s. `truth()` took 10.61 s and `recorded()` took 9.51 s. The [runner](../../src/socialsim/experiment.py) computes those expectations once per cell per run. Their cost matters most for short experiments. The 100,000-person memory result covers generation alone. None of these exploratory results meets the release gate by itself.
 
 ## Architecture
 
 ```text
-src/socialsim/sparse_network.py               NEW  SparseNetwork, sparse draws and expected counts
-src/socialsim/network.py                      MOD  share the existing pair-probability calculation
-src/socialsim/__init__.py                     MOD  export after validation
-tests/test_sparse_network.py                  NEW  distribution, schedules, indexing and replay
-tests/test_network_observation.py             MOD  add sparse cases to the observation checks
-tests/test_network_metrics.py                 MOD  experiment, scoring and worker checks
-research/contact_networks/sparse_speed.py     NEW  paired performance comparisons
+src/socialsim/sparse_network.py                NEW  SparseNetwork, schedule, runs and exact class totals
+src/socialsim/_graph_tool.py                   NEW  lazy import, version checks, seeding and proposal conversion
+src/socialsim/network.py                       MOD  share the existing pair-probability calculation
+src/socialsim/__init__.py                      MOD  export after validation
+tests/test_sparse_network.py                   NEW  reference, distribution, schedules, expectations and replay
+tests/test_graph_tool.py                       NEW  dependency isolation, native sampler and seed checks
+tests/test_network_observation.py              MOD  add sparse cases to the observation checks
+tests/test_network_metrics.py                  MOD  experiment, scoring and worker checks
+.github/workflows/ci.yml                       MOD  separate pinned graph-tool job alongside base tests
+research/contact_networks/sparse_speed.py      NEW  paired performance comparisons
 research/contact_networks/test_sparse_speed.py NEW  workload definitions, memory limits and reporting
 research/contact_networks/README.md            MOD  measurements and reproduction command
-docs/design.md, README.md, AGENTS.md           MOD  backend guarantees and limits
-docs/plans/sparse-networks-plan.md             NEW  this plan
+docs/design.md, README.md, AGENTS.md            MOD  optional installation, guarantees and limits
+docs/plans/sparse-networks-plan.md              MOD  milestone status and validation record
 ```
 
 ## Public interfaces
@@ -54,19 +63,28 @@ SparseNetwork.expected(self, visibility: Array | None = None) -> Array
 ```
 
 - `group[N]`, `present[D,N]`, `probability[G,G]`, optional `activity[N]` and optional `visibility[D,N]` keep their existing meanings. Expected counts have shape [D,G,G]. Edge arrays have length E and retain D and N. Split each cross-group contact evenly between orientations.
-- Existing public signatures changed and callers requiring migration both total zero. Keep the type name and a frozen, non-init `algorithm_version` field on the sparse class in the manifest. Verify `dataclasses.replace`, pickling and the generic manifest serializer. Do not add a default field to `Network`.
-- Extract the weight calculation into one private helper used by dense draws, sparse acceptance and expectation checks. Preserve argument order, exact zero and one and the all-ones shortcut. Test old draws, generator state after a draw and checksums before and after extraction.
+
+- Existing public signatures and all callers stay unchanged. Use frozen `init=False` fields for the sparse algorithm version and tested graph-tool version so the [manifest serializer](../../src/socialsim/manifest.py) records them. Verify the installed version against the recorded version in each process. Keep native objects out of dataclass fields and pickle payloads. Test `dataclasses.replace` and existing dense checksums.
+
+- Extract the weighted probability calculation into a private NumPy helper for dense pairs, sparse run lengths and class expectations. Preserve endpoint evaluation order, exact zero and one, and the all-ones shortcut. Verify old draws and subsequent generator state.
+
+- Validate a positive `block`. It can limit SocialSim's processing chunks. graph-tool builds a whole day's proposal graph, so document that `block` cannot bound its memory. Chunking must leave results unchanged.
+
 - Keep `NetworkCell.draw_edges` responsible for sampling visibility and retention after the full latent history. It already validates coverage and uses `Pipeline.kernel()`. Never use recorded edges to decide which latent pairs return.
 
 ## Sampling design
 
-### 1. Skip failures in blocks of equal probability
+### 1. Sample one fresh graph per day
 
-Group people by their stable group codes and order by person ID within a group. Visit each unordered group pair once. A rectangle has m × n slots. A within-group triangle has n(n−1)/2 slots. Map selected ranks back to endpoints with division and remainder or integer row starts and search. Normalize endpoint order and sort final edges by day, left and right. Never allocate an m × n array just to enumerate ranks.
+Load graph-tool lazily on explicit sparse use. Support a pinned, tested Linux environment first. Document the exact installation source, native requirements and version. Verify the environment in a dedicated job using the real package. Keep NumPy and SciPy as the only required runtime dependencies. Base imports, tests and dense runs must work with graph-tool absent. A missing, incompatible or unloadable installation must give an actionable error explaining how to use `Network` or install the tested backend. Never silently switch algorithms.
 
-For proposal probability U, start the rank at −1 and advance by independent geometric gaps on {1, 2, …} with success probability U. Stop at the first rank outside the block. The geometric waiting law yields exactly the successes of independent Bernoulli trials. Skip U = 0 and enumerate U = 1 in bounded chunks. Test empty, singleton and last-rank cases.
+For each day, call [generate_maxent_sbm](https://graph-tool.skewed.de/static/docs/stable/autosummary/graph_tool.generation.generate_maxent_sbm.html) on the **full roster** in stable person order. Set `directed=False`, `multigraph=False`, `self_loops=False`, `parallel=False` and `probs=False`. Pass the group vector as `b` and fixed activity as `out_theta` (omit for unit activity). Use the same weights on both ends. Do not fit degrees or normalize the weights.
 
-Limit each gap to the remaining range plus a stop sentinel before adding it. Use checked integer arithmetic for ranks, offsets, edge codes and cumulative sums. Use a stable, capped inverse CDF with `log1p` or an equivalent safe sampler for extremely small probabilities. A saturated integer must never wrap around into a valid rank. Reject dimensions that cannot be encoded safely before allocation.
+For a base probability q strictly between zero and one, pass group odds q/(1−q) as `mrs`. With endpoint weights a and b, the resulting edge probability is abq/(1−q+abq), exactly the model's fresh probability p in real arithmetic. Verify against independent log-odds calculations and the pinned package. Do not pass q itself as odds or combine `probs=True` with activity.
+
+- Set entries for q = 0 and q = 1 to zero in the native matrix. Emit all distinct pairs for q = 1 in bounded chunks separately. Include those proposals in the canonical ordering. Skip an entirely zero native matrix. Never form infinite odds or clip an extreme weight to force a fit.
+- Check numeric range before native calls using group extrema, including intermediate products and odds. Reject unsafe cases with guidance to use the dense reference. Test extreme but finite values, zero and one, near-boundary probabilities, empty groups and singletons. Preserve every original person ID and group index.
+- Extract endpoints from the graph, order each pair by ID and sort by pair code. Fail on duplicates, loops or invalid IDs. Use checked 64-bit arithmetic for pair and day codes, including the 100,000-person case. Keep isolates and empty days. Discard native graphs before generating the next day. Store only the current proposals, active runs and the output being assembled.
 
 ### 2. Keep pair history across days
 
@@ -87,28 +105,21 @@ Use proposals at probability p over the **full roster**, independent of attendan
 
 A run survives one more eligible day with probability h + (1 − h)p. The geometric distribution is memoryless, so knowing the run's age gives no additional predictive information. Allowing a second attempt on the expiry day would inflate this probability. The extra start mark preserves persistent **noncontacts**, including when h = 1.
 
-### 3. Bound and thin candidates for uneven activity
+### 3. Reproducibility and process isolation
 
-Within each group, bucket positive activity by powers of two, using floating-point exponents so extreme finite weights remain valid. Visit only nonempty buckets. For a pair of buckets compute U from their maximum weights and the group probability, using the same monotone log-odds formula as the dense model. A same-bucket upper bound may use the maximum twice. For interleaved IDs take the larger bound from both endpoint evaluation orders and round outward at the last bit, capped at one. Avoid forming a product that can overflow.
+The [dense implementation](../../src/socialsim/network.py) consumes one uniform per pair-day. Preserve that contract for `Network`. Require agreement in distribution between backends. Within a pinned backend require exact replay.
 
-Generate candidates at U. Independently keep each with probability p/U using its exact endpoint weights. This gives proposal probability p. Use separate random marks for thinning, starting and run duration. Keep bucket boundaries out of the model itself. Verify p ≤ U including rounding at bucket edges. Handle exact zeros and ones explicitly. Raise on an invalid bound rather than silently clipping an erroneous probability.
+1. Draw four unsigned 32-bit words once from the supplied generator and pack them in little-endian word order. The parent already encodes repetition and scope. Use that key with `rng.stream`, repetition zero and separate versioned names for proposals, starts and durations. Draw a fixed vector of D native seeds from the proposal stream before consulting attendance.
+1. Use positive native seeds from 1 through 2³²−1 inclusive. For example, draw in `[0, 2**32 - 1)` and add one as a Python integer. Preserve user seed zero at SocialSim's boundary. [seed_rng(0)](https://graph-tool.skewed.de/static/docs/stable/autosummary/graph_tool.seed_rng.html) uses system entropy. In the tested 4.8 build, positive seeds differing by 2³² produced identical samples. Draw each day’s seed separately so a single seed collision does not force matching proposals on all subsequent days. Document the finite native seed space.
+1. Reseed immediately before each serial native call. graph-tool uses shared RNG state within a process. Serialize the seed and sample together in the adapter, document the side effect for external graph-tool users and support process workers. Avoid concurrent third-party graph-tool work in the same process. Import and initialize in each worker. Do not share graphs, locks or native RNG objects through a cell.
+1. Consume start and duration marks in sorted proposal order, including ignored and absent pairs. Use a fixed draw layout independent of `block`, prior runs, schedule and recording rules. Changing one schedule must leave every unrelated latent pair bit-identical. Changing visibility or retention must leave all latent pairs bit-identical.
+1. Pin versions and record serial sampling and the seed scheme with the algorithm version. Verify worker counts, reordered cells and common random numbers on and off within each mode. Across backends, matching user seeds do not imply matching edge lists.
 
-A factor-of-two bucket bounds the ratio of the largest to smallest pair odds by four in exact arithmetic. This controls excess proposals inside a block. It does not bound the number of bucket pairs, the cost of sorting or the effect of low attendance. Measure all three.
-
-### 4. Reproducibility
-
-The existing [dense implementation](../../src/socialsim/network.py) consumes a uniform for every pair-day. Keep that contract unchanged. Update the wording in `AGENTS.md` and `docs/design.md` when adding the sparse path. Sparse and dense draws should agree in distribution. Their edge lists for the same seed can differ.
-
-- Draw four 32-bit words once from the supplied generator, pack them into one integer in a documented order, and use it as the seed for `rng.stream` with repetition zero and distinct names for gaps, thinning, start marks and durations. The parent generator already identifies the experiment repetition. Keep the seed and component names independent of the schedule, worker, physical block size and recording settings. Never use the clock, Python hash values or a worker ID.
-- Define a canonical order of days, unordered bucket pairs and ranks. Fix random batch boundaries and overshoot handling in the versioned algorithm, independently of `block`. A fixed internal random buffer may be consumed in smaller processing slices. Require a positive block size. No variable-length draws after testing attendance or a previous run.
-- Draw marks for all proposals, including absent people and ignored proposals. A changed schedule for one person must leave all unrelated latent pairs bit-identical. A changed recording rule must leave every latent pair unchanged. Verify equal results with one and multiple workers, reordered cells, and common random numbers on and off within each mode.
-- Document that common random numbers across different backends or different bucket layouts do not guarantee pairwise alignment. Preserve old manifests and dense replay. Pin dependency versions for exact sparse replay.
-
-### 5. Expected counts
+### 4. Expected counts
 
 For unit activity, aggregate weights w = presence × visibility (visibility defaults to one). Let S be the sum of w in a group on a day. For two groups a and b, write p × S_a × S_b / 2 into each orientation. For a diagonal use p × sum of w_i × w_j over i < j. Compute the latter with a running prefix sum to avoid cancellation. This takes O(D(N + G²)) work. Test the equivalent identity (S² − sum of w²)/2 independently.
 
-For repeated equal weights, apply the same calculation to exact (group, activity) classes and sum into the original groups. Two different activity classes from one group contribute their entire cross total to its diagonal. Use the shared probability helper for their exact p. Never substitute bucket maxima or centers for true weights.
+For repeated equal weights, apply the same calculation to exact (group, activity) classes and sum into the original groups. Two different activity classes from one group contribute their entire cross total to its diagonal. Use the shared probability helper for their exact p. Never round or bin distinct weights to speed up this calculation.
 
 Let K count nonempty exact classes. Use class aggregation when K² ≤ N + G². Otherwise retain the exact blocked pair sum from `Network.expected`. Report which path ran. Avoid any dense N × N allocation. This fallback can still be quadratic. Time `truth()` and `recorded()` separately from draws and include them in full-study measurements. No approximate truth in the runner.
 
@@ -116,49 +127,50 @@ Let K count nonempty exact classes. Use class aggregation when K² ≤ N + G². 
 
 Each milestone ends with `make check`. Run affected network tests separately after stream or worker changes. Record pass counts, failures and skips with reasons. Update the dated status in the same change as each implementation milestone and retain the original line in italics. All timing fixtures use invented people.
 
-### Milestone 1. Establish the reference and indexing tests
+### Milestone 1. Protect dense replay and isolate the dependency
 
-Freeze small dense outputs, the subsequent generator state and manifest checksums at the implementation base. Extract the common probability helper. Add private rank mapping, gap generation and numeric guards. Keep sparse code private until its supported inputs are tested.
+Freeze dense outputs, generator state and manifest checksums. Extract the shared probability helper. Add a private adapter, version check and installation instructions. Provision a pinned graph-tool 4.8 job on Linux with Python 3.12, testing the actual installation path in a clean environment. Verify the normal environment still installs and runs without native graph dependencies. Keep the new class private.
 
-**Exit check.** Enumerate all pairs by hand for small, unbalanced and interleaved groups. Compare the rank mapping exhaustively and check first and last ranks above 2³¹ without materializing the population of pairs. Test zero, one, tiny and near-one probabilities, invalid block sizes and the old dense fixtures. Run `make check`.
+**Exit check.** Test missing imports, shared-library load failures and unsupported versions. Require the native job to fail if the package is missing or required integration tests are skipped. While this PR targets a feature branch, run the same checks explicitly because the current workflow triggers only on main. Compare dense fixtures with and without the optional package. Run `make check`.
 
-### Milestone 2. Generate unit-activity histories
+### Milestone 2. Validate fresh proposals
 
-Implement the sparse class, canonical random streams, run tracking and attendance reset. Keep the dense expectation calculation initially. Until milestone 3, explicitly reject unequal activity on the private sparse path. Run the observation fixtures with both backends.
+Implement the odds mapping, exact boundaries, numeric checks, native seed derivation and canonical conversion. Test unit, repeated and continuous weights before adding persistence. Check against direct probabilities on small, unbalanced and interleaved groups and independently enumerate deterministic edges.
 
-**Exit check.** Compare all five-day histories with the reference law below. Check an expiring run with a same-day proposal, re-entry at h = 1, an isolate, an empty day and a device outage. Verify the exact replay invariants for block sizes 1, 7 and the default. Run `make check`.
+**Exit check.** Verify empirical marginals and joint outcomes, including two edges sharing a person. Check absent group codes, isolates, zero edges, certain edges, seed zero at the public boundary, native seed limits and pair codes above 2³¹. Verify seeded replay after unrelated native draws. Run `make check`.
 
-### Milestone 3. Support heterogeneous activity and observation
+### Milestone 3. Integrate schedules, persistence and recording
 
-Add the bucket bounds and independent thinning. Exercise deterministic weights, highly uneven weights, Gamma weights with shape 0.5 and scale 2, and unit weights. Verify the existing group projections, shared endpoint losses, pair recording and recurrence denominators without changing their implementations.
+Implement the frozen sparse subclass and full-roster run tracking with inherited dense expectations initially. Reuse the existing recording fixtures. Test partial observation, independent pair retention and whole-day outages, including a day when nobody is present.
 
-**Exit check.** Check bound validity for every pair in small adversarial fixtures, including weights spanning several orders of magnitude. Compare empirical pair probabilities, two-pair joint outcomes and expected recorded counts with independent formulas. Exercise both attendance and observation gaps in the same draw. Run `make check`.
+**Exit check.** Compare all five-day histories with the reference law below. Test a proposal on an expiry day, re-entry at h = 1, one changed schedule, identical latent histories under different recording rules and replay with block sizes 1, 7 and the default. Verify pickling, worker counts, cell order and manifests with an actual `Experiment`. Run `make check`.
 
-### Milestone 4. Remove avoidable work from expectations
+### Milestone 4. Reduce expectation and output costs
 
-Implement exact aggregation for equal activity classes, with a blocked fallback for distinct weights. Verify outputs for truth, partial visibility and asymmetric attendance. Preserve analytic expectations even when the output is empty.
+Implement exact aggregation for equal activity classes. Keep blocked exact expectations for distinct weights. Measure `truth()` and `recorded()` separately and report the number of repetitions over which their cost is shared. Profile the overlapping allocations when converting proposals to `DailyEdges`, validating records and retaining both histories. Release temporary buffers promptly. Use compact staging arrays only after checking the ID range and preserve the output dtype and validation.
 
-**Exit check.** Check every cell against direct enumeration and the dense implementation. Include repeated levels inside one group, zero exposure, a group with one visible person and two extremely different visibility weights. Confirm the equal-weight path never calls the dense pair iterator. Verify pickling and `Experiment` from start to finish. Run `make check`.
+**Exit check.** Compare every expected cell against direct enumeration and the dense model. Include repeated levels within a group, zero exposure, one visible person and unequal visibility weights. Verify the equal-weight path avoids pair enumeration. Preflight output memory and test refusal of oversized benchmark cases. Run `make check`.
 
 ### Milestone 5. Measure the crossover and decide on release
 
-Add the benchmark and its small CI tests. Reuse the existing [speed study](../../research/contact_networks/speed.py) for comparable cases. Record hardware, dependency versions, seed, process and worker counts, input sizes, expected degree, bucket counts, candidate counts, retained edges, elapsed time and peak resident memory. Run large cases manually in fresh processes. Keep CI small and free of wall-clock assertions.
+Add the benchmark and its small CI tests. Reuse the existing [speed study](../../research/contact_networks/speed.py) for comparable cases. Record hardware, dependency versions, seed, process and worker counts, input sizes, expected degree, exact class count, expectation method, proposal counts, eligible proposals, latent and recorded edges, elapsed time and peak resident memory. Run large cases manually in fresh processes. Keep CI small and free of wall-clock assertions.
 
 |             People | Workload                                                              | Purpose                                     |
 | -----------------: | --------------------------------------------------------------------- | ------------------------------------------- |
-|      400 and 2,000 | Eight groups, 28 days, h = 0.64, original probabilities               | Compare with the dense benchmark            |
+|      400 and 2,000 | Eight groups, 28 days, h = 0.64, within 0.08, between 0.02            | Compare with the dense benchmark            |
 |              2,000 | Same design with both probabilities divided by five                   | Primary sparse workload                     |
 | 10,000 and 100,000 | Eight groups, 28 days, mean degree 10                                 | Check scaling at constant output per person |
 |   2,000 and 10,000 | Fixed activity levels, continuous Gamma weights, absences and outages | Identify proposal and expected-count costs  |
+|            100,000 | 70% attendance, Gamma weights, one draw if within budget              | Stress-test weighted generation separately  |
 
-For fixed mean degree use the same 4:1 within-to-between probability ratio and solve for the common scale from eligible pair counts. Keep constant presence and unit weights for the primary scaling run. Vary h over 0, 0.64 and 1 at the smaller sizes. Include a high-density control. Count latent draws and recorded results separately.
+Use Gamma shape 0.5 and scale 2 and independent 70% attendance for the weighted comparison. Use full attendance and unit activity in the primary 2,000-person comparison. For fixed mean degree use the same 4:1 within-to-between probability ratio and solve for the common scale from eligible pair counts. Keep constant presence and unit weights for the primary scaling run. Vary h over 0, 0.64 and 1 at the smaller sizes. Include a high-density control. Count latent draws and recorded results separately.
 
-- Use one warm-up and at least seven paired timed runs per feasible case. For the primary end-to-end case use 10 repetitions per run, two workers and 80% independent pair retention with `SameGroupShare`. For scaling cases use one repetition per run. Alternate backend order. Report median and interquartile range, median paired dense-to-sparse time ratio and a 95% percentile interval from 10,000 bootstrap resamples of whole timing pairs. Keep setup, draws, observation, aggregation, expected counts and scoring visible. Also measure an end-to-end `Experiment` with the same estimator, worker count and number of repetitions. Include the dense baseline wherever feasible.
-- Start with one worker and repeat the primary case with two. Use a proposed 1 GiB peak per process and ten minutes per benchmark case, consistent with the earlier study's resource limits. Preflight output storage, buffers, both kernel copies and process overhead. Stop or skip cases that exceed the limit, report why and give no speedup for unmeasured baselines. At 100,000 people there are 4,999,950,000 possible pairs each day. Do not allocate a dense pair index or time a full dense run just to fill a table.
-- Proposed release criterion for the opt-in implementation is a median paired end-to-end speedup of at least 2× on the primary sparse workload, with the paired 95% interval for speedup above one, the memory check passing and all statistical checks passing. If it misses, keep the benchmark results and defer the public export. Keep the dense default regardless of the result.
+- Use one warm-up and at least seven paired timed runs per feasible comparison. Report the single weighted 100,000-person stress draw separately, without a speedup estimate. For the primary end-to-end case use 10 repetitions per run, two workers and 80% independent pair retention with `SameGroupShare`. For scaling cases use one repetition per run. Alternate backend order. Report median and interquartile range, median paired dense-to-sparse time ratio and a 95% percentile interval from 10,000 bootstrap resamples of whole timing pairs. Keep setup, draws, observation, aggregation, expected counts and scoring visible. Also measure an end-to-end `Experiment` with the same estimator, worker count and number of repetitions. Include the dense baseline wherever feasible.
+- Start with one worker and repeat the primary case with two. Use a proposed 1 GiB peak per process and ten minutes per benchmark case, consistent with the earlier study's resource limits. Preflight native graphs, sorted proposals, output and validation copies, both latent and recorded histories, both kernel copies and process overhead. Measure peak RSS in fresh processes including workers. Label generation-only runs separately when a complete run does not fit. Stop or skip cases that exceed the limit, report why and give no speedup for unmeasured baselines. At 100,000 people there are 4,999,950,000 possible pairs each day. Do not allocate a dense pair index or time a full dense run just to fill a table.
+- Proposed release criterion for the opt-in implementation is a median paired end-to-end speedup of at least 2× on the primary sparse workload, with the paired 95% interval for speedup above one, the primary memory check passing, verified optional installation, unchanged dense replay and all statistical checks passing. If it misses, keep the benchmark results and defer the public export. Keep the dense default regardless of the result.
 - If runtime still exceeds the study budget, profile the dominant operation. Consider Rust for irregular index or merge work and GPU batching for large independent numerical workloads. Include transfer and allocation costs in any later comparison. A separate decision is required before adding a backend.
 
-**Exit check.** Publish the command, results, limitations and decision. If the criteria pass, export `SparseNetwork`, document a runnable example and verify existing examples remain unchanged. Run `make check`.
+**Exit check.** Publish the exact environment, command, results, skips, limitations and decision. If the criteria pass, export `SparseNetwork`, document a runnable example and verify existing examples remain unchanged. Run `make check`.
 
 ## Testing strategy
 
@@ -172,23 +184,28 @@ For fixed mean degree use the same 4:1 within-to-between probability ratio and s
 
 ## Risks and Gaps
 
-| Risk                                                                 | Mitigation                                                                                                      |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A second chance on the first day after a run ends biases persistence | Reserve that day as a noncontact and test complete histories.                                                   |
-| Attendance changes shift random draws for unrelated pairs            | Generate full-roster proposals and marks independently of eligibility.                                          |
-| Heavy activity or dense blocks make skipping slower                  | Measure rejection and sorting costs. Retain the selectable dense reference.                                     |
-| Thin attendance wastes proposals                                     | Report the ratio of proposed to eligible pairs. Evaluate schedule-aware shortcuts only if they preserve replay. |
-| Sparse sampling hides expensive expectations                         | Time both exact expectation paths and disclose the quadratic fallback.                                          |
-| Many groups exhaust memory in the existing recording kernel          | Keep the existing memory guard in benchmarks and report skipped cases.                                          |
-| A new backend silently changes old studies                           | Preserve dense defaults, distinguish manifests and test old replay.                                             |
-| Large rank arithmetic overflows                                      | Use checked 64-bit indexing and test boundaries without giant allocations.                                      |
+| Risk                                                        | Resolution                                                                                                         |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Optional native dependencies break the base installation    | Keep imports lazy. Test clean base and pinned accelerated environments separately.                                 |
+| Raw probabilities or normalized weights give the wrong law  | Use group odds and untouched activity. Check analytic pair probabilities and deterministic blocks.                 |
+| Global native RNG state makes results depend on scheduling  | Seed each serial call inside the process lock. Test zero, intervening calls, reordered cells and multiple workers. |
+| A second chance on an expiry day biases persistence         | Reserve that day as a noncontact and test complete histories.                                                      |
+| Attendance shifts draws for unrelated pairs                 | Generate and mark proposals before testing eligibility. Measure wasted work at low attendance.                     |
+| Exact expectations dominate short runs                      | Aggregate repeated classes and report the cost of the quadratic fallback for continuous weights.                   |
+| Whole-day graphs, output copies and recording exceed memory | Preflight each stage, monitor actual peaks, stop oversized trials and separate generation from full-run claims.    |
+| Dense blocks or extreme activity defeat acceleration        | Include a dense control and numerical guards. Keep the reference explicitly selectable.                            |
+| Native versions change replay                               | Record and verify versions, preserve existing dense manifests and test replay in a pinned environment.             |
 
 ## Assumptions and sources
 
 - Group membership, activity and probabilities stay fixed during a draw. Attendance is known. The model has no capacity constraint, distance rule or influence between pairs. These are the assumptions of the [current network](../../src/socialsim/network.py).
-- [Batagelj and Brandes (2005)](https://doi.org/10.1103/PhysRevE.71.036113) describe geometric skipping for independent edges. [Miller and Hagberg (2011)](https://doi.org/10.1007/978-3-642-21286-4_10) motivate upper-bound sampling for heterogeneous probabilities. The attendance and persistence treatment here is a project-specific proposal.
-- Expected work for a uniform block's proposal scan scales with the number of successes plus a stopping draw. The entire implementation also pays for group and bucket combinations, marks, active runs, output ordering and observation. Fixed density still gives quadratic expected output as the population grows. No linear-time claim applies to the whole pipeline.
+
+- The [graph-tool model documentation](https://graph-tool.skewed.de/static/docs/stable/autosummary/graph_tool.generation.generate_maxent_sbm.html) describes independent Bernoulli edges for the simple graph. The prototype used the 4.8 build on Linux x86-64 with Python 3.12 and serial sampling. Verify the [installation route](https://graph-tool.skewed.de/installation.html) and behavior of the pinned build before expanding platform support.
+
+- Timing evidence comes from scratch simulations only. The prototype used one native seed per draw. The proposed daily reseeding, version checks and memory controls need fresh measurements. Fixed density still gives quadratic expected output. The experiment can also spend quadratic time in exact expectations.
+
+- These experiments check a generator under known inputs. They cannot distinguish two underlying mechanisms with the same recorded distribution.
 
 ## Review notes
 
-The first design drew returns for yesterday's surviving pairs. A schedule change could then shift later random numbers for unrelated pairs. The revised design draws run lengths before consulting the schedule. Reviewing that change exposed a second issue, a possible immediate restart on the expiry day. The explicit transition rule and five-day enumeration cover both persistence and re-entry. A separate schedule-perturbation test verifies replay for unrelated pairs. The performance gate includes expectations because optimizing generation alone can leave the main cost untouched.
+The first proposal implemented geometric skipping and activity buckets in NumPy. The revised design delegates fresh proposals to graph-tool and keeps temporal logic in SocialSim. A second review identified the zero-seed behavior, repeated native samples for some wide seeds, and the need to separate generation memory from full experiment memory. The tests and release criteria above cover these issues. The run-length construction still reserves the expiry day and draws marks before consulting attendance.
