@@ -80,7 +80,9 @@ _Sampler.draw(self, group: Array, present: Array, probability: Array,
               block: int) -> tuple[Array, Array, Array]
 ```
 
-Use read-only inputs in C order. Specify int64 IDs, boolean presence and float64 probabilities. Preserve the reference arithmetic for activity weights and test dtype conversions explicitly. Pack the key as a 128-bit unsigned little-endian integer. A native wrapper can pass the same four words without truncation. Return owned arrays for day, left and right, with left < right, no duplicates, and no invalid or absent endpoints. The caller retains D and N even for an empty result. A test double should exercise this contract without any native dependencies.
+Use read-only inputs in C order. Specify int64 IDs, boolean presence and float64 probabilities. Preserve the reference arithmetic for activity weights and test dtype conversions explicitly. Pack the key as a 128-bit unsigned little-endian integer. A native wrapper can pass the same four words without truncation. Return owned arrays for day, left and right, with left < right, no duplicates, and no invalid or absent endpoints. The caller retains D and N even for an empty result. Use the existing `check_seen` against attendance to reject contacts involving absent people. Include validation in timings.
+
+Store a frozen sampler descriptor with the backend name and algorithm version as a non-init dataclass field on `SparseNetwork`. Use the existing manifest serializer. Changing the algorithm version must change the sparse checksum while leaving dense configurations unchanged.
 
 ### Future acceleration decisions
 
@@ -99,7 +101,11 @@ Partition people by group and base-two activity exponent. Keep stable IDs within
 
 For each block of M possible pairs, compute an upper bound U on their contact probabilities using the largest activity in each bucket. For a base probability q strictly between zero and one, use the reference calculation `expit(logit(q) + log(activity_i) + log(activity_j))`. Take the larger result of both endpoint orders, round outward, preserve exact zero and one, and check the bound before thinning. Larger bounds add work but leave the law intact.
 
-Draw K from Binomial(M, U) and choose K distinct ranks uniformly without replacement. For any particular subset of size k, the binomial mass divided by the number of subsets is U^k(1−U)^(M−k). Thus proposal indicators are independent Bernoulli draws even though the ranks are distinct. Decode by division and remainder or triangular row starts. Accept each candidate with probability p/U using its exact endpoint probability p. Skip U = 0, and enumerate U = 1 in chunks. Batch singleton selections and decode multiple blocks together to avoid a Python loop for every pair. Bound temporary memory for rank selection as well as decoding. Sort accepted pairs by stable IDs. This avoids a custom geometric gap generator. Never assume the bound itself is the pair probability.
+Draw K from Binomial(M, U) and choose K distinct ranks uniformly without replacement. For any particular subset of size k, the binomial mass divided by the number of subsets is U^k(1−U)^(M−k). Thus proposal indicators are independent Bernoulli draws even though the ranks are distinct. Decode by division and remainder or triangular row starts. Accept each candidate with probability p/U using its exact endpoint probability p. Skip U = 0, and enumerate U = 1 in chunks. Batch singleton selections and decode multiple blocks together to avoid a Python loop for every pair. Bound temporary memory for rank selection as well as decoding. Sort accepted pairs by stable IDs. Never assume the bound itself is the pair probability.
+
+**Bound rank selection before decoding.** Even a sparse result can exhaust memory if selection builds a permutation of all M ranks. Partition oversized rank ranges into fixed, disjoint intervals before drawing counts. For each interval draw an independent binomial count using its own length and the same U, select distinct local ranks and add its starting offset. Independence across intervals preserves the Bernoulli law. Assigning equal quotas to intervals would distort the distribution.
+
+Fix the maximum interval size and number of intervals processed together in the algorithm version. Budget for selection scratch space even when every rank is chosen. Use the caller's `block` only to slice work within this fixed layout. Process accepted pairs in canonical order before assigning temporal marks. Report interval and candidate counts alongside runtime.
 
 ### 2. Keep pair history across days
 
@@ -122,7 +128,9 @@ A run survives one more eligible day with probability h + (1 − h)p. The geomet
 
 ### 3. Reproducibility
 
-Draw four 32-bit words from the supplied generator once, including for user seed zero. The parent stream already identifies the repetition and scope. Use `rng.stream` with separate versioned names for proposals, thinning, starts and durations. Keep all draws independent of worker ID, block size and recording. Consume marks before filtering on attendance or history. Changing one person's schedule must leave every unrelated latent pair bit-identical.
+Validate the inputs before advancing the parent stream. For each valid draw take exactly 16 bytes once via `generator.bytes(16)` and interpret them as a little-endian unsigned integer. Do this even for seed zero, a calendar with nobody present or a model with zero possible contacts. The parent stream already identifies the repetition and scope. Use this key with `rng.stream` at repetition zero and separate versioned names for proposals, thinning, starts and durations. Keep all draws independent of worker ID, block size and recording. Consume marks before filtering on attendance or history. Changing one person's schedule must leave every unrelated latent pair bit-identical.
+
+The [recording code](../../src/socialsim/network_observation.py) reuses the parent generator for visibility and retention. Extra draws from that generator can change the records even when the latent contacts match. Compare the next parent values against an independent copy advanced by exactly 16 bytes. With two test samplers that return identical edges but consume different amounts of private randomness, require identical visibility and recorded edges. When the latent histories differ, recorded edges need not align.
 
 Freeze the ordering of bucket pairs and the random batch layout within a backend version. Use no global RNG. Require exact replay within a pinned environment, including when workers or cell ordering change. Require statistical agreement across different backends. Keep the existing dense random stream unchanged.
 
@@ -142,19 +150,19 @@ Each milestone ends with `make check`. Run affected network tests separately aft
 
 Freeze dense output, generator state and manifests. Share the probability helper and define the whole-history adapter. Keep the new path internal until validated.
 
-**Exit check.** Verify dense fixtures, backend input and output shapes, invalid block sizes and overflow guards. Run `make check`.
+**Exit check.** Use a test sampler to verify a single call for a full history, noncontiguous input handling, input immutability, key byte order and output ownership. Exercise empty results, repeated pairs, unsorted edges, absent endpoints and unequal lengths. Check dense fixtures, manifest checksums, invalid block sizes and overflow guards. Run `make check`.
 
 ### Milestone 2. Generate weighted proposals
 
 Implement bucket construction, rank sampling and thinning. Include interleaved groups, empty groups, singleton buckets, unit activity, continuous weights, extreme odds and deterministic blocks.
 
-**Exit check.** Compare rank decoding with exhaustive small examples and high ranks above 2³¹. Check upper bounds, distinct pairs, analytic marginals and joint outcomes on pairs sharing one endpoint. Run `make check`.
+**Exit check.** Compare rank decoding with exhaustive small examples and high ranks above 2³¹. Test sizes just below, at and above the interval limit, the last partial interval and U equal to zero or one. Check upper bounds, distinct pairs, analytic marginals and joint outcomes within and across intervals, including pairs sharing an endpoint. Run `make check`.
 
 ### Milestone 3. Integrate schedules, persistence and recording
 
 Add run tracking, independent marks and observation checks. Derive the draw key once at the boundary. Keep all other sampling decisions inside the backend.
 
-**Exit check.** Compare the history law below, including expiry, re-entry, h = 1 and outages. Check replay for blocks 1, 7 and the default, independent schedule changes, altered recording, multiple workers and reordered cells. Run `make check`.
+**Exit check.** Compare the history law below, including expiry, re-entry, h = 1 and outages. Check parent stream advancement, blocks 1, 7 and the default, independent schedule changes and altered recording. Compare one and multiple workers with reordered cells in each mode of `common_random_numbers`. Run `make check`.
 
 ### Milestone 4. Reduce expectation and output costs
 
@@ -177,7 +185,7 @@ Add the benchmark and its small CI tests. Reuse the existing [speed study](../..
 Use Gamma shape 0.5 and scale 2 and independent 70% attendance for the weighted comparison. Use full attendance and unit activity in the primary 2,000-person comparison. For fixed mean degree use the same 4:1 within-to-between probability ratio and solve for the common scale from eligible pair counts. Keep constant presence and unit weights for the primary scaling run. Vary h over 0, 0.64 and 1 at the smaller sizes. Include a high-density control. Count latent draws and recorded results separately.
 
 - Use one warm-up and at least seven paired timed runs per feasible comparison. Report the single weighted 100,000-person stress draw separately, without a speedup estimate. For the primary end-to-end case use 10 repetitions per run, two workers and 80% independent pair retention with `SameGroupShare`. For scaling cases use one repetition per run. Alternate backend order. Report median and interquartile range, median paired dense-to-sparse time ratio and a 95% percentile interval from 10,000 bootstrap resamples of whole timing pairs. Keep setup, draws, observation, aggregation, expected counts and scoring visible. Also measure an end-to-end `Experiment` with the same estimator, worker count and number of repetitions. Include the dense baseline wherever feasible.
-- Start with one worker and repeat the primary case with two. Use a proposed 1 GiB peak per process and ten minutes per benchmark case, consistent with the earlier study's resource limits. Preflight bucket tables, sorted proposals, output and validation copies, both latent and recorded histories, both kernel copies and process overhead. Measure peak RSS in fresh processes including workers. Label generation-only runs separately when a complete run does not fit. Stop or skip cases that exceed the limit, report why and give no speedup for unmeasured baselines. At 100,000 people there are 4,999,950,000 possible pairs each day. Do not allocate a dense pair index or time a full dense run just to fill a table.
+- Start with one worker and repeat the primary case with two. Use a proposed 1 GiB peak per process and ten minutes per benchmark case, consistent with the earlier study's resource limits. Preflight bucket tables, sorted proposals, output and validation copies, both latent and recorded histories, both kernel copies and process overhead. Measure parent and largest individual worker peak RSS separately in fresh processes. A parent-only reading cannot pass a multi-worker memory check. Report combined peak memory separately if measured concurrently. Label generation-only runs separately when a complete run does not fit. Stop or skip cases that exceed the limit, report why and give no speedup for unmeasured baselines. At 100,000 people there are 4,999,950,000 possible pairs each day. Do not allocate a dense pair index or time a full dense run just to fill a table.
 - Proposed release criterion for the opt-in implementation is a median paired end-to-end speedup of at least 2× on the primary sparse workload, with the paired 95% interval for speedup above one, the primary memory check passing, unchanged dense replay and all statistical checks passing. If it misses, keep the benchmark results and defer the public export. Keep the dense default regardless of the result.
 - If runtime still exceeds the study budget, profile the dominant operation. Consider Rust for irregular index or merge work and GPU batching for large independent numerical workloads. Include transfer and allocation costs in any later comparison. A separate decision is required before adding a backend.
 
