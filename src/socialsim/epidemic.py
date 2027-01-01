@@ -246,13 +246,11 @@ class Epidemic:
     @cached_property
     def _people(self) -> tuple[Array, Array, Array]:
         """Return one person of each kind, each person's kind, [N], and the number of people of each kind."""
-        network = self.network
-        level, code = np.zeros(1), network.group
-        if network.activity is not None:
-            level, place = np.unique(network.activity, return_inverse=True)
-            code = network.group.astype(int) * level.size + place
-        _, one, kind, count = np.unique(code, return_index=True, return_inverse=True, return_counts=True)
-        return one, kind, count
+        order, first = self.network._kinds()
+        count = np.diff(first, append=order.size)
+        kind = np.empty_like(order)
+        kind[order] = np.repeat(np.arange(count.size), count)
+        return order[first], kind, count
 
     @cached_property
     def _classes(self) -> Classes:
