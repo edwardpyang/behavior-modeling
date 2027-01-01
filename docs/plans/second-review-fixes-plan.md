@@ -32,6 +32,18 @@ Out: Rust, GPU code, and the memory of `Network.expected`, which still writes at
 - **Pairs are sorted into proposed and listed one by one, and not group by group.** The review proposed drawing proposals in batches and a second method for uneven activity. Batches would limit the memory and not the time: 48 million proposals would still be drawn. Deciding for each pair limits both, and is one method for every network. Memory for a day then grows with its contacts, which have to be held anyway.
 - **Draws of `SparseNetwork` change**, so this is version 0.6.0 and its manifest says `proposals 2`. All other draws, expected counts and descriptions of settings are the same to the last bit. That was checked for 416 results from networks, cells, epidemics and both engines.
 
+## Review of the fixes
+
+A review of the first version of these fixes found three faults. Each was reproduced, and has a test that failed before.
+
+| Finding                                                                                                                                                     | Done                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The last group had no contacts in a `SparseNetwork` if its number was the largest of its integer type, such as 127 for `int8`. The sampler added one to it. | Both ends of a group are searched for without adding. `Network`, `Epidemic` and the summaries give the same for five integer types              |
+| Arrays inside lists or tuples could be changed after copying or pickling                                                                                    | They are sent and closed like all others                                                                                                        |
+| Networks pickled by version 0.5.0 failed on their next draw, and a `World` loaded without an error but could be changed                                     | Another version's settings are refused, with an error that says so. Moving them over would hide that a `SparseNetwork` now draws other contacts |
+
+It also measured what the sampler keeps for partners. That grows with people times groups, and [the design](../design.md) now says so.
+
 ## Review
 
 | Risk                                                                    | Resolution                                                                                                        |

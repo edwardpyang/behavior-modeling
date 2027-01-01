@@ -1,6 +1,8 @@
 """Arrays as every module uses them, and settings that keep arrays nobody can change."""
 
 from dataclasses import fields
+from functools import cache
+from importlib.metadata import version
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -8,6 +10,11 @@ from numpy.typing import ArrayLike, NDArray
 
 type Array = NDArray[Any]
 type Generator = np.random.Generator
+
+
+@cache
+def _version() -> str:
+    return version("socialsim")
 
 
 def _distinct(values: Array) -> Array:
@@ -41,11 +48,28 @@ class _Sent(NamedTuple):
     shape: tuple[int, ...]
 
 
+def _sent(value: Any) -> Any:
+    """Return settings as they are sent, with arrays inside tuples too."""
+    if isinstance(value, np.ndarray):
+        return _Sent(_distinct(value), value.shape)
+    return tuple(_sent(item) for item in value) if type(value) is tuple else value
+
+
+def _received(value: Any) -> Any:
+    """Undo ``_sent``, and close arrays to changes again, which pickling forgets."""
+    if isinstance(value, _Sent):
+        return _read_only(*value)
+    return tuple(_received(item) for item in value) if type(value) is tuple else value
+
+
 class Settings:
     """Base of frozen dataclasses that hold arrays.
 
     They keep copies of their own, which cannot be changed, also after copying or pickling. So what was checked, what was
     worked out from the arrays and what the manifest says stay true. Use ``dataclasses.replace`` to get changed settings.
+
+    Pickling is for sending settings to other processes, and not for storing them. Another version may hold other things
+    or draw in another way, so it refuses them.
 
     A class with its own ``__post_init__`` must pass every array that it keeps through ``own``.
     """
@@ -55,10 +79,14 @@ class Settings:
         for item in fields(self):  # type: ignore[arg-type]
             object.__setattr__(self, item.name, _fixed(getattr(self, item.name)))
 
-    def __getstate__(self) -> dict[str, Any]:
+    def __getstate__(self) -> tuple[str, dict[str, Any]]:
         """Send arrays that only repeat values as they are held, and not written out in full."""
-        return {name: _Sent(_distinct(value), value.shape) if isinstance(value, np.ndarray) else value for name, value in self.__dict__.items()}
+        return _version(), {name: _sent(value) for name, value in self.__dict__.items()}
 
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Take them back, and close them to changes again, which pickling forgets."""
-        self.__dict__.update({name: _read_only(*value) if isinstance(value, _Sent) else value for name, value in state.items()})
+    def __setstate__(self, state: Any) -> None:
+        """Take them back, unless another version sent them."""
+        # Before version 0.6.0 there was no version, and arrays could still be changed afterwards.
+        sender = state[0] if isinstance(state, tuple) else "before 0.6.0"
+        if sender != _version():
+            raise ValueError(f"these settings were pickled by socialsim {sender}, and this is {_version()}: make them again from their inputs")
+        self.__dict__.update({name: _received(value) for name, value in state[1].items()})

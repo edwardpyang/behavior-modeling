@@ -253,6 +253,16 @@ def test_every_pair_of_a_dominant_person_has_the_right_chance():
 
 
 @pytest.mark.parametrize("kind", [Network, SparseNetwork])
+@pytest.mark.parametrize(("dtype", "groups"), [(np.int8, 128), (np.uint8, 256), (np.uint64, 3)])
+def test_the_last_group_of_a_small_integer_type_has_its_contacts(kind, dtype, groups):
+    """One more than the number of the last group is not a number of its type."""
+    names, last = tuple(str(number) for number in range(groups)), np.full(3, groups - 1, dtype)
+    network = kind(names, last, np.ones((1, 3), bool), np.ones((groups, groups)))
+    assert codes(network).tolist() == [1, 2, 5]
+    assert network.expected().sum() == 3
+
+
+@pytest.mark.parametrize("kind", [Network, SparseNetwork])
 @pytest.mark.parametrize("block", [0, -1])
 def test_a_block_without_pairs_is_refused(kind, block):
     """It once left out the contacts of some groups and not of others."""

@@ -2,7 +2,7 @@
 
 import copy
 import pickle
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -58,6 +58,8 @@ def make(**given):
         "network cell": NetworkCell(network, np.broadcast_to(given["people"], (3, PEOPLE)), Pipeline((reporting,))),
         "epidemic": Epidemic(network, course, given["first"], contacts=given["days"], protection=given["people"], arrivals=given["days"]),
         "reporting": reporting,
+        "reporting in lists": Reporting([[given["pair"]], (given["pair"],)]),
+        "cell with lists": NetworkCell(network, np.ones((3, PEOPLE)), Pipeline((Reporting([given["pair"], given["pair"]]),))),
         "actor labels": ActorLabelError(given["table"]),
         "target labels": TargetLabelError(given["table"]),
         "missing labels": MissingLabel(given["table"], given["table"]),
@@ -82,8 +84,13 @@ COPIES = {
 }
 
 
-def arrays(settings):
-    return {item.name: value for item in fields(settings) if isinstance(value := getattr(settings, item.name), np.ndarray)}
+def arrays(value):
+    """Return every array in settings, also those in tuples and in other settings."""
+    if isinstance(value, np.ndarray):
+        return [value]
+    if is_dataclass(value):
+        value = [getattr(value, item.name) for item in fields(value)]
+    return [array for item in value for array in arrays(item)] if isinstance(value, list | tuple) else []
 
 
 @pytest.mark.parametrize("way", COPIES)
@@ -92,7 +99,7 @@ def test_arrays_cannot_be_changed(name, way):
     settings = COPIES[way](SETTINGS[name])
     found = arrays(settings)
     assert found
-    for array in found.values():
+    for array in found:
         # One that repeats values shows the array that holds them.
         for held in (array, array.base):
             if isinstance(held, np.ndarray):
@@ -144,3 +151,22 @@ def test_an_own_copy_of_repeated_values_stays_small():
     assert kept.base is not None
     assert kept.base.size == 5
     assert own(3.0).shape == ()
+
+
+@pytest.mark.parametrize("way", ["pickled", "copied", "deeply copied"])
+def test_arrays_in_lists_cannot_make_results_stale(way):
+    """What a cell has worked out from its pipeline is sent with it, so the pipeline must stay as it was."""
+    cell: Any = COPIES[way](SETTINGS["cell with lists"])
+    with pytest.raises(ValueError, match="read-only"):
+        cell.pipeline.stages[0].prob[0][:] = 0
+    assert np.array_equal(cell.recorded(), SETTINGS["cell with lists"].recorded())
+
+
+@pytest.mark.parametrize("name", ["network", "sparse network", "world", "reporting"])
+def test_settings_of_another_version_are_refused(name):
+    settings = SETTINGS[name]
+    new = object.__new__(type(settings))
+    # Before version 0.6.0 the state was a dictionary.
+    for state, sender in ((dict(settings.__dict__), "before 0.6.0"), (("0.0.1", {}), "0.0.1")):
+        with pytest.raises(ValueError, match=f"pickled by socialsim {sender}.*make them again"):
+            new.__setstate__(state)

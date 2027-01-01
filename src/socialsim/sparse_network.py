@@ -126,6 +126,8 @@ class _FreshContacts:
     most active partners in each group. A pair with x up to 1 costs x proposals and meets with a chance of at least x / 2, and
     a listed pair meets with a chance of at least a half. So proposals and listed pairs together are at most twice the
     expected contacts, however unevenly activity is spread.
+
+    What is kept for partners grows with people times groups: about 16 bytes for each person and group.
     """
 
     def __init__(self, network: Network) -> None:
@@ -140,7 +142,8 @@ class _FreshContacts:
         odds = logit(network.probability)
         self.partners = []
         for there in np.unique(group):
-            first, last = np.searchsorted(group, (there, there + 1))
+            # Not ``there + 1``, which could pass the largest number of a small integer type.
+            first, last = np.searchsorted(group, there), np.searchsorted(group, there, side="right")
             # Everyone here or in a later group. In the same group only less active people are partners, so each pair comes once.
             who = np.arange(first, size)
             end = np.minimum(who, last)
