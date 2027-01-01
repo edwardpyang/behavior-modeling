@@ -1,10 +1,22 @@
-from dataclasses import replace
+from dataclasses import fields, replace
 from itertools import product
 
 import numpy as np
 import pytest
 
-from socialsim import DailyEdges, MissingLabel, Network, NetworkCell, NetworkDraw, Pipeline, Reporting, TargetLabelError, rng, summarize_edges
+from socialsim import (
+    DailyEdges,
+    MissingLabel,
+    Network,
+    NetworkCell,
+    NetworkDraw,
+    Pipeline,
+    Reporting,
+    SparseNetwork,
+    TargetLabelError,
+    rng,
+    summarize_edges,
+)
 from socialsim.network import edge_codes
 
 DAYS, PEOPLE = 4, 24
@@ -44,9 +56,18 @@ def misfit(draws, expected):
     return np.abs((draws.mean(0) - expected)[error > 0] / error[error > 0]).max()
 
 
+def sparse(network):
+    """Return the same people and chances, drawn in the other way."""
+    settings = {item.name: getattr(network, item.name) for item in fields(network)}
+    return SparseNetwork(**settings)
+
+
+@pytest.mark.parametrize("kind", [Network, SparseNetwork])
 @pytest.mark.parametrize("name", CELLS)
-def test_draws_match_expected_contacts_and_records(name):
+def test_draws_match_expected_contacts_and_records(name, kind):
     cell = CELLS[name]
+    if kind is SparseNetwork:
+        cell = replace(cell, network=sparse(cell.network))
     drawn = [cell.draw(rng.stream(7, number, name)) for number in range(3000)]
     assert misfit(drawn, cell.recorded()) < 5
     assert cell.recorded().sum() > 20

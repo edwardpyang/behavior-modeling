@@ -1,3 +1,4 @@
+import pickle
 from dataclasses import replace
 from itertools import combinations
 
@@ -318,3 +319,30 @@ def test_attendance_that_only_repeats_is_kept_small_and_apart():
     assert np.array_equal(repeated.expected(), plain.expected())
     by_day = replace(CROWD, present=np.broadcast_to(np.arange(8)[:, None] < 5, (8, 60))).present
     assert np.array_equal(by_day.sum(1), [60] * 5 + [0] * 3)
+
+
+@pytest.mark.parametrize("repeats", [True, False])
+def test_a_network_sent_to_another_process_is_the_same_and_stays_small(repeats):
+    here = np.random.default_rng(1).random((1 if repeats else 2000, 60)) < 0.8
+    network = replace(CROWD, present=np.broadcast_to(here, (2000, 60)), activity=np.random.default_rng(2).gamma(0.5, 2, 60))
+    one, other = np.arange(59), np.arange(1, 60)
+    chance = network.chance(one, other)
+    sent = pickle.dumps(network)
+    assert len(sent) < 5000 if repeats else len(sent) > 60 * 2000
+    back = pickle.loads(sent)
+    assert np.array_equal(back.present, network.present)
+    assert np.array_equal(back.chance(one, other), chance)
+    assert network.activity is not None
+    assert back.activity is not None
+    assert np.array_equal(back.activity, network.activity)
+    assert back.groups == network.groups
+
+
+def test_a_network_with_other_activity_has_other_chances():
+    """What is kept about activity belongs to one network."""
+    network = replace(CROWD, activity=np.full(60, 2.0))
+    people = np.array([0]), np.array([1])
+    before = network.chance(*people)
+    assert replace(network, activity=np.full(60, 4.0)).chance(*people) > before
+    assert replace(network, activity=np.ones(60)).chance(*people) == CROWD.chance(*people)
+    assert replace(network, activity=None).chance(*people) == CROWD.chance(*people)

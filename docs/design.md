@@ -104,6 +104,10 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Days until a share is infected are not an estimand.** They differ between outbreaks of one world, and an average curve reaches a share on another day than outbreaks do on average. `days_to_reach` therefore describes one draw.
 
+**A `SparseNetwork` draws contacts and not pairs.** Proposals come to pairs in proportion to both activities, and some are dropped so that each pair has exactly its chance. A contact that starts also draws how many days it lasts. New contacts are drawn among everyone, before looking at who is there, so one person's absence changes only their own contacts. It is a class of its own because its draws differ from those of a `Network` with the same seed, and because it gains nothing when most pairs meet. [The plan](plans/sparse-networks-plan.md) has the proof and the measurements.
+
+**Workers get their work once.** `repeat` hands the whole experiment or set of outbreaks to each worker when it starts, and then only numbers. A `Network` sends attendance that only repeats as it is held. For 8 million people on 200 days that is 200 bytes and not 1.5 GiB.
+
 ## Assumptions and omissions
 
 - Total events per stratum and group are Poisson in both engines. Repeat people do not make the *totals* more variable, only the choice of person and the other party.
@@ -135,7 +139,7 @@ Expected counts are the same for any number of workers or threads on one machine
 
 NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
 
-Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version. Version 0.4.0 adds fields to `Epidemic`, which changes the manifest of cells that hold one. Their draws stay the same.
+Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version. Version 0.4.0 adds fields to `Epidemic`, which changes the manifest of cells that hold one. Their draws stay the same. Version 0.5.0 changes no draws.
 
 ## When Rust would be worth it
 
@@ -146,7 +150,7 @@ The engine is NumPy. Move `AgentEngine` behind the same `Engine` protocol to Rus
 
 Existing tests would then compare the Rust engine with the current ones.
 
-**Networks do not need it** (2026-12-31). A study with 400 people, 28 days and 1,000 repetitions took 0.3 minutes of the 10 it was allowed. [The study](../research/contact_networks/README.md#speed-and-memory) has the measurements.
+**Networks do not need it** (2026-12-31, and less since `SparseNetwork`). A study with 400 people, 28 days and 1,000 repetitions took 0.3 minutes of the 10 it was allowed. [The study](../research/contact_networks/README.md#speed-and-memory) has the measurements.
 
 **Epidemics do not need it either** (2027-01-01). One outbreak among 8 million people took 4 seconds if they are alike, 7 with 40 kinds of people, and 27 if everyone has their own activity. [The plan](plans/fast-outbreaks-plan.md#measurements) has the measurements.
 

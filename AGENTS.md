@@ -49,8 +49,8 @@ Breaking one of these gives wrong answers without an error. [docs/design.md](doc
 - **One kernel.** Every engine takes its observation probabilities from `Pipeline.kernel()`.
 - **Outbreak draws agree with expected records.** `tests/test_outbreak.py` checks both kinds of cell with links and cases missed.
 - **Draws of pairs agree with expected records.** `tests/test_timing.py` checks each error in `Dates` alone and all together. Add new errors there.
-- **Draws of networks agree with expected records.** `tests/test_network_observation.py` checks activity, persistence, absences, visibility and lost contacts, alone and together. Add new ones there.
-- **Recording never changes who meets.** `NetworkCell` draws every contact before anything about recording, and each pair uses one random number a day. The block size then changes nothing.
+- **Draws of networks agree with expected records.** `tests/test_network_observation.py` checks activity, persistence, absences, visibility and lost contacts, alone and together, for `Network` and `SparseNetwork`. Add new ones there. `tests/test_sparse_network.py` also checks the chance of every history of a pair.
+- **Recording never changes who meets.** `NetworkCell` draws every contact before anything about recording, and each pair uses one random number a day. The block size then changes nothing. `SparseNetwork` takes 16 bytes from the generator for every draw, and no more.
 - **Epidemics agree with a loop over every contact.** `tests/test_epidemic.py` checks persistence, activity, isolation, changing contacts, protection, arrivals and chosen first cases, alone and together, for every way in which `Epidemic` can draw them. Add new ones there, and new ways to `WAYS`. `Epidemic` relies on pairs that do not affect each other, so a network without that needs another way to draw.
 - **Early growth leaves out the infector.** Check any change to it with lasting pairs, where counting the infector shows.
 - **Engines agree on expected counts.** Each must match `World.expected()` for every setting. `tests/test_engines.py` checks this; add new engines there.

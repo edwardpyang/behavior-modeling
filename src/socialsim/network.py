@@ -2,6 +2,8 @@
 
 from collections.abc import Iterator
 from dataclasses import KW_ONLY, dataclass
+from functools import cached_property
+from typing import Any
 
 import numpy as np
 from scipy.special import expit, logit
@@ -74,9 +76,14 @@ def count_by_group(edges: DailyEdges, group: Array, n_groups: int) -> Array:
     return _both_ways(np.bincount(place, minlength=edges.n_days * n_groups**2).reshape(-1, n_groups, n_groups))
 
 
+def _once(values: Array) -> Array:
+    """Copy an array. One that only repeats values along an axis, as from ``np.broadcast_to``, is copied once along it."""
+    return np.array(values[tuple(slice(None) if step else slice(1) for step in values.strides)])
+
+
 def _own_copy(values: Array) -> Array:
-    """Copy an array so that nobody else can change it. One that only repeats values, as from ``np.broadcast_to``, stays small."""
-    once = np.array(values[tuple(slice(None) if step else slice(1) for step in values.strides)])
+    """Copy an array so that nobody else can change it. One that only repeats values stays small."""
+    once = _once(values)
     return once if once.shape == values.shape else np.broadcast_to(once, values.shape)
 
 
@@ -146,16 +153,30 @@ class Network:
                 raise ValueError("activity needs one positive, finite weight per person")
             object.__setattr__(self, "activity", activity)
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Send attendance that only repeats to another process as it is held, and not written out for every person and day."""
+        return {name: value for name, value in self.__dict__.items() if name != "_effort"} | {"present": (_once(self.present), self.present.shape)}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Take it back."""
+        once, shape = state["present"]
+        self.__dict__.update(state | {"present": once if once.shape == shape else np.broadcast_to(once, shape)})
+
+    @cached_property
+    def _effort(self) -> Array | None:
+        """Return the logarithm of each person's activity, [N], or None if all have an activity of 1."""
+        return None if self.activity is None or np.all(self.activity == 1) else np.log(self.activity)
+
     def chance(self, left: Array, right: Array) -> Array:
         """Return the chance of a fresh contact on a day when both are there, for people ``left`` and ``right``."""
         groups = self.group[left], self.group[right]
-        if self.activity is None or np.all(self.activity == 1):
+        effort = self._effort
+        if effort is None:
             chance: Array = self.probability[groups]
             return chance
         # The same numbers either way. Which is faster depends on whether there are more pairs of groups or of people.
         few_groups = self.probability.size < np.broadcast(left, right).size
         odds = logit(self.probability)[groups] if few_groups else logit(self.probability[groups])
-        effort = np.log(self.activity)
         chance = expit(odds + effort[left] + effort[right])  # Chances of 0 and 1 stay exactly that.
         return chance
 
