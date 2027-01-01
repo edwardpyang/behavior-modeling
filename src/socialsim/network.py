@@ -74,6 +74,12 @@ def count_by_group(edges: DailyEdges, group: Array, n_groups: int) -> Array:
     return _both_ways(np.bincount(place, minlength=edges.n_days * n_groups**2).reshape(-1, n_groups, n_groups))
 
 
+def _own_copy(values: Array) -> Array:
+    """Copy an array so that nobody else can change it. One that only repeats values, as from ``np.broadcast_to``, stays small."""
+    once = np.array(values[tuple(slice(None) if step else slice(1) for step in values.strides)])
+    return once if once.shape == values.shape else np.broadcast_to(once, values.shape)
+
+
 @dataclass(frozen=True)
 class Network:
     """People who meet in pairs, at most once a day.
@@ -100,7 +106,7 @@ class Network:
 
     def __post_init__(self) -> None:
         """Refuse impossible values."""
-        groups, group, present = tuple(self.groups), np.array(self.group), np.array(self.present)
+        groups, group, present = tuple(self.groups), np.array(self.group), _own_copy(np.asarray(self.present))
         probability = np.array(self.probability, float)
         size = len(groups)
         if not size or len(set(groups)) != size:
