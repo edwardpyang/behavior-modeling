@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from scipy import stats
 
-from socialsim.arrays import Array, Generator
+from socialsim.arrays import Array, Generator, Settings
 from socialsim.world import Groups
 
 # What a condition's records count. Questions about one kind refuse the other.
@@ -21,7 +21,7 @@ PERSON_NODES = 200
 
 
 @dataclass(frozen=True)
-class Outbreak:
+class Outbreak(Settings):
     """How many people each case infects in each setting.
 
     In setting ``j`` a case infects a negative binomial number of people, with this ``mean`` and
@@ -133,7 +133,7 @@ def _links(values: ArrayLike, settings: int) -> Array:
 
 
 @dataclass(frozen=True)
-class Tracing:
+class Tracing(Settings):
     """What contact tracing sees.
 
     ``links``: chance that an infection is linked to the case that caused it, by setting or for all.

@@ -6,7 +6,7 @@ from enum import StrEnum
 import numpy as np
 from numpy.typing import ArrayLike
 
-from socialsim.arrays import Array, Generator
+from socialsim.arrays import Array, Generator, Settings
 from socialsim.epidemic import NEVER, Epidemic
 from socialsim.world import Groups
 
@@ -21,7 +21,7 @@ class Dated(StrEnum):
 
 
 @dataclass(frozen=True)
-class Reports:
+class Reports(Settings):
     """How cases become daily counts.
 
     ``delay``: chance that a report comes 0, 1, 2, ... days after the day of symptoms.
@@ -39,6 +39,7 @@ class Reports:
 
     def __post_init__(self) -> None:
         """Refuse impossible values."""
+        super().__post_init__()
         share, delay = np.asarray(self.share, float), np.asarray(self.delay, float)
         if share.ndim > 1 or not share.size or not np.all((share >= 0) & (share <= 1)):
             raise ValueError("share must lie in [0, 1], for all days or for each day of report")

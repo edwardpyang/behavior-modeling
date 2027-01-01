@@ -4,7 +4,23 @@ import tracemalloc
 import numpy as np
 import pytest
 import speed
-from speed import DAYS, KEPT, MEMORY_BUDGET, MODELS, Case, fits, kernel_bytes, main, measure, peak_memory, run_study
+from speed import (
+    ATTENDANCE,
+    DAYS,
+    KEPT,
+    MEMORY_BUDGET,
+    MODELS,
+    Case,
+    compare,
+    fits,
+    kernel_bytes,
+    main,
+    measure,
+    peak_memory,
+    per_person,
+    run_study,
+    time_draw,
+)
 
 from socialsim import Pipeline, Reporting
 
@@ -49,8 +65,41 @@ def test_a_whole_study_reports_minutes():
 def test_command_line_output(capsys, monkeypatch):
     cost = measure(Case(20, 4), 2)
     asked = []
-    monkeypatch.setattr(speed, "alone", lambda case, repetitions: asked.append(case) or cost)
+    monkeypatch.setattr(speed, "alone", lambda work, case, repetitions: asked.append(case) or cost)
     main(["--studies", "0", "0"])
     shown = capsys.readouterr().out
     assert "100 groups, loss differs by day: skipped, kernel 21,792 MiB" in shown
     assert all(2 * kernel_bytes(case.groups, DAYS if case.by_day else 1) <= MEMORY_BUDGET for case in asked)
+
+
+def test_uneven_networks_are_those_of_the_plan():
+    usual, uneven, dominated = (per_person(400, 11, **changes).network() for changes in ({}, {"uneven": True}, {"dominated": True}))
+    assert 2 * usual.expected().sum() / 400 / DAYS == pytest.approx(11, abs=0.1)
+    assert usual.activity is None
+    assert usual.present.all()
+    assert uneven.present.mean() == pytest.approx(ATTENDANCE, abs=0.02)
+    assert uneven.activity is not None
+    # A gamma distribution with this shape and scale has a mean of 1 and a variance of 2.
+    assert uneven.activity.mean() == pytest.approx(1, abs=0.25)
+    assert uneven.activity.var() == pytest.approx(2, rel=0.6)
+    assert dominated.activity is not None
+    assert dominated.activity.max() == dominated.activity.sum() / 2 == 200
+
+
+def test_both_kinds_of_network_are_timed_on_the_same_contacts(monkeypatch):
+    monkeypatch.setattr(speed, "RELEASE_WORKERS", 1)
+    assert np.all(compare(Case(20, 4), 2) > 0)
+    for changes in ({}, {"uneven": True}, {"dominated": True}):
+        found = [time_draw(Case(40, 4, model=model, **changes), 20)[1] for model in speed.NETWORKS]
+        assert found[0] == pytest.approx(found[1], rel=0.1)
+
+
+def test_command_line_comparison(capsys, monkeypatch):
+    asked = []
+    monkeypatch.setattr(speed, "compare", lambda case, pairs: np.tile([case.people, 1.0], (pairs, 1)))
+    monkeypatch.setattr(speed, "alone", lambda work, case, repetitions: asked.append(case) or (1.0, 11.0, 2**30))
+    main(["--sparse", "3"])
+    shown = capsys.readouterr().out
+    assert shown.count("2000.00") == 6 + 2
+    assert {case.model for case in asked} == set(speed.NETWORKS)
+    assert not any(case.model == "network" and case.people == speed.HUGE for case in asked)

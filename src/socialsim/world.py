@@ -7,7 +7,7 @@ from typing import NamedTuple, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from socialsim.arrays import Array
+from socialsim.arrays import Array, Settings
 
 
 class Groups(NamedTuple):
@@ -18,7 +18,7 @@ class Groups(NamedTuple):
 
 
 @dataclass(frozen=True)
-class World:
+class World(Settings):
     """Expected true events by stratum, actor group and target group.
 
     ``expected[s, i, j] = intensity[s] * actors[s, i] * targets[s, j] * affinity[i, j]``

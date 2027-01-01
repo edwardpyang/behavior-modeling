@@ -11,10 +11,20 @@ from typing import Any
 import numpy as np
 
 from socialsim import rng
+from socialsim.arrays import Array
 
 SCHEMA = 2
 # Larger arrays are identified by checksum instead of being written out.
 MAX_INLINE_VALUES = 64
+CHUNK_VALUES = 2**16  # Values to add to a checksum at once.
+
+
+def _checksum(values: Array) -> str:
+    """Return the checksum of an array's bytes, in row order, without writing out one that only repeats values."""
+    digest = hashlib.sha256()
+    for chunk in np.nditer(values, ["external_loop", "buffered", "zerosize_ok"], order="C", buffersize=CHUNK_VALUES):
+        digest.update(np.asarray(chunk).tobytes())
+    return digest.hexdigest()
 
 
 def describe(value: Any) -> Any:
@@ -22,8 +32,7 @@ def describe(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         if value.size <= MAX_INLINE_VALUES:
             return describe(value.tolist())
-        digest = hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
-        return {"shape": list(value.shape), "dtype": str(value.dtype), "sha256": digest}
+        return {"shape": list(value.shape), "dtype": str(value.dtype), "sha256": _checksum(value)}
     if is_dataclass(value) and not isinstance(value, type):
         return {"type": type(value).__name__} | {item.name: describe(getattr(value, item.name)) for item in fields(value)}
     if isinstance(value, Mapping):
