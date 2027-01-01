@@ -257,6 +257,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/presymptomatic](research/presymptomatic/README.md) examines a published figure for the Delta variant in Guangdong, China: 73% of infections came before the infector's symptoms. The days alone allow 38% to 91%. A fitted curve gives 78%, and grouping pairs that may not be independent widens its interval to 65% to 95%. There are signs that the share rose during the outbreak, but they depend on how the pairs are divided.
 
+### How many people did a wave infect?
+
+[research/exit_wave](research/exit_wave/README.md) takes published online surveys from Sichuan, China, after controls ended in December 2022. The published 64% and 74% count different things. Counted alike, they contradict each other unless the people who answered changed. Under made-up limits on who answers, January's survey alone allows 46% to 90% infected, and both allow 78% to 90%.
+
 The next three studies use made-up data.
 
 ### What does knowing both people in a contact add?
