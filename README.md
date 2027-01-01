@@ -215,7 +215,7 @@ for dated in ("report", "symptoms"):
 
 ```text
 infections per case 1.61
-10% infected after 28 days (19 to 59); never in 8% of outbreaks
+10% infected after 29 days (18 to 54); never in 8% of outbreaks
 growth by day of report: true 1.11, recorded 1.11
 growth by day of symptoms: true 1.11, recorded 0.99
 ```

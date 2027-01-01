@@ -253,3 +253,20 @@ def test_the_order_of_people_does_not_matter():
     one = Network(("a", "b", "c"), group, present, chance, activity=activity)
     other = Network(("a", "b", "c"), group[order], present[:, order], chance, activity=activity[order])
     assert other.expected() == pytest.approx(one.expected(), rel=1e-12)
+
+
+def test_attendance_that_only_repeats_is_kept_small_and_apart():
+    once = np.ones((1, 60), bool)
+    repeated = replace(CROWD, present=np.broadcast_to(once, (8, 60)))
+    full = np.ones((8, 60), bool)
+    plain = replace(CROWD, present=full)
+    # Changing the caller's array changes neither network.
+    once[:], full[:] = False, False
+    assert repeated.present.base is not None
+    assert repeated.present.base.size == 60
+    assert repeated.present.all()
+    assert plain.present.all()
+    assert rows(repeated.draw(rng.stream(1, 0, "contacts"))) == rows(plain.draw(rng.stream(1, 0, "contacts")))
+    assert np.array_equal(repeated.expected(), plain.expected())
+    by_day = replace(CROWD, present=np.broadcast_to(np.arange(8)[:, None] < 5, (8, 60))).present
+    assert np.array_equal(by_day.sum(1), [60] * 5 + [0] * 3)

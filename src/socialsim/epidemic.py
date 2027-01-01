@@ -23,6 +23,7 @@ TABLE = 2_000_000  # Largest table of hazards, unless there are fewer than STEPS
 STEPS, LOWEST = 50, 1e-12  # Chances to round up to, if there are too many for the table, and the lowest of them.
 LISTED = 1.0  # Hazard of a pair above which listing every pair costs less than proposing some.
 BLOCK = 2**16  # Pairs worked on at once.
+BATCH = 2**20  # Infections to collect before they are compared, unless one case alone causes more.
 DOUBLINGS = 20  # Of a daily rate of 1%, in the search for how fast cases fall.
 ROUNDS, SETTLED = 20_000, 1e-10  # For the make-up of cases during early growth.
 
@@ -192,12 +193,14 @@ class Hazards(NamedTuple):
     """Hazards of a first infection that no pair exceeds.
 
     ``by_day``: hazard up to each day, [V, C, A], by chance of a contact and course. ``highest``: over all courses and
-    days, [V]. ``place``: the chance that belongs to a pair of classes, [K, K]. ``exact``: whether pairs have exactly these.
+    days, [V]. ``place``: the chance that belongs to a pair of classes, [K, K]. ``load``: the most infections to expect
+    from a case if nobody else causes any, [K]. ``exact``: whether pairs have exactly these hazards.
     """
 
     by_day: Array
     highest: Array
     place: Array
+    load: Array
     exact: bool
 
 
@@ -284,20 +287,22 @@ class Epidemic:
                 break
         place = np.concatenate([np.searchsorted(values, chance).astype(np.int32) for chance in chances])
         by_day = hazard(values[:, None], self.network.persistence, risk)
-        return Hazards(by_day, by_day[..., -1].max(1), place, exact)
+        highest = by_day[..., -1].max(1)
+        load = np.concatenate([np.minimum(highest, 1)[row] @ self._classes.count for row in np.split(place, range(step, top.size, step))])
+        return Hazards(by_day, highest, place, load, exact)
 
-    def _attempts(self, cases: Array, course: Array, free: Array, generator: Generator) -> Iterator[tuple[Array, Array, Array]]:
+    def _attempts(self, cases: Array, course: Array, free: Array, generator: Generator) -> Iterator[Array]:
         """Draw whom new cases would infect if nobody else did, and after how many days.
 
-        Yield cases, others and days in blocks, for people who are ``free``, [N], only. A pair can appear several times,
-        and only its earliest day counts.
+        Yield blocks of cases, others and days, [3, P], for people who are ``free``, [N], only. A pair can appear several
+        times, and only its earliest day counts.
 
         Let attempts come to a pair at random and independently, with the hazard up to a day as their expected number by
         that day. The chance that none has come is then the chance that no infection has, so the first attempt falls on
         the right day. The attempts on many pairs together are one Poisson number, and each falls on one of them at random.
         """
         own, people, start, count, *_ = self._classes
-        _, highest, place, _ = self._hazards
+        highest, place = self._hazards.highest, self._hazards.place
         order = np.argsort(own[cases], kind="stable")
         cases, course = cases[order], course[order]
         number = np.bincount(own[cases], minlength=count.size)
@@ -322,30 +327,34 @@ class Epidemic:
                     left, right, value = left[kept], right[kept], place[kind[kept], kind_of_other[kept]]
                     draw = self._first if every else self._some
                     kept, wait = draw(cases[left], right, course[left], value, generator)
-                    yield cases[left[kept]], right[kept], wait
+                    yield np.array([cases[left[kept]], right[kept], wait])
 
     def _first(self, left: Array, right: Array, course: Array, value: Array, generator: Generator) -> tuple[Array, Array]:
         """Draw the first infection of each pair. Return the places of pairs that have one, and after how many days."""
-        by_day = self._hazards.by_day[value, course] if self._hazards.exact else self._pair_hazard(left, right, course)
-        # It comes when the hazard passes an exponential random number.
-        day = (by_day <= generator.exponential(size=left.size)[:, None]).sum(1)
-        kept = np.flatnonzero(day < by_day.shape[1])
-        return kept, day[kept] + 1
+        by_day, _, _, _, exact = self._hazards
+        # It comes when the hazard passes an exponential random number. Few pairs get there, so look for the day of those only.
+        height = generator.exponential(size=left.size)
+        kept = np.flatnonzero(height < by_day[value, course, -1])
+        up_to = by_day[value[kept], course[kept]] if exact else self._pair_hazard(left[kept], right[kept], course[kept])
+        day = (up_to <= height[kept, None]).sum(1)
+        infects = day < up_to.shape[1]
+        return kept[infects], day[infects] + 1
 
     def _some(self, left: Array, right: Array, course: Array, value: Array, generator: Generator) -> tuple[Array, Array]:
         """Draw the days of attempts that came at the highest hazard. Return the places of those that stand, and the days."""
-        by_day = self._hazards.by_day[value, course]
+        by_day, highest, _, _, exact = self._hazards
         # A random height below the highest hazard belongs to the day on which the hazard passes it, if it ever does.
-        day = (by_day <= (generator.random(left.size) * self._hazards.highest[value])[:, None]).sum(1)
-        kept = np.flatnonzero(day < by_day.shape[1])
-        day = day[kept]
-        if not self._hazards.exact:
-            # Keep an attempt with the ratio of the pair's own hazard on that day to the one it was drawn with.
-            own = self._pair_hazard(left[kept], right[kept], course[kept])
-            ours, drawn = (np.diff(up_to, prepend=0)[np.arange(day.size), day] for up_to in (own, by_day[kept]))
-            stands = generator.random(day.size) * drawn < ours
-            kept, day = kept[stands], day[stands]
-        return kept, day + 1
+        height = generator.random(left.size) * highest[value]
+        kept = np.flatnonzero(height < by_day[value, course, -1])
+        up_to = by_day[value[kept], course[kept]]
+        day = (up_to <= height[kept, None]).sum(1)
+        if exact:
+            return kept, day + 1
+        # Keep an attempt with the ratio of the pair's own hazard on that day to the one it was drawn with.
+        own = self._pair_hazard(left[kept], right[kept], course[kept])
+        ours, drawn = (np.diff(hazards, prepend=0)[np.arange(day.size), day] for hazards in (own, up_to))
+        stands = generator.random(day.size) * drawn < ours
+        return kept[stands], day[stands] + 1
 
     def _pair_hazard(self, left: Array, right: Array, course: Array) -> Array:
         """Return the hazard up to each day for each pair of a case and another person, [P, A]."""
@@ -354,34 +363,36 @@ class Epidemic:
     def draw(self, generator: Generator) -> EpidemicDraw:
         """Draw one epidemic."""
         days, size = self.network.present.shape
-        infected, symptoms, infector = (np.full(size, NEVER) for _ in range(3))
+        symptoms, infector = np.full(size, NEVER), np.full(size, NEVER)
+        # The earliest day on which someone infects each person, as known so far, and the time of that day.
+        due, time = np.full(size, days, np.min_scalar_type(days)), np.full(size, np.inf)
+        due[generator.choice(size, self.first_cases, replace=False)] = 0
         ways = self._courses.weight.cumsum()
-        # Attempts by day, each a number for a person and a case. Those on people infected meanwhile are left out later.
-        waiting: list[list[Array]] = [[] for _ in range(days)]
-        cases = generator.choice(size, self.first_cases, replace=False)
+        own, load = self._classes.own, self._hazards.load
         for day in range(days):
-            if day:
-                if not waiting[day]:
-                    continue
-                found = np.concatenate(waiting[day])
-                waiting[day] = []
-                # Several attempts by one case count once. Each case that infects someone on this day is then equally
-                # likely to be first, because contacts within a day have no order.
-                found = np.unique(found[infected[found // size] == NEVER])
-                cases, first, rivals = np.unique(found // size, return_index=True, return_counts=True)
-                infector[cases] = found[first + generator.integers(rivals)] % size
+            cases = np.flatnonzero(due == day)
             if not cases.size:
                 continue
-            infected[cases] = day
             course = np.minimum(np.searchsorted(ways, generator.random(cases.size) * ways[-1], side="right"), len(ways) - 1)
             symptoms[cases] = day + self._courses.symptoms[course]
-            for left, right, wait in self._attempts(cases, course, infected == NEVER, generator):
-                order = np.argsort(wait, kind="stable")
-                code, wait = (right * size + left)[order], wait[order]
-                found, first = np.unique(wait, return_index=True)
-                for later, part in zip(day + found, np.split(code, first[1:]), strict=False):
-                    if later < days:
-                        waiting[later].append(part)
+            # Few cases at once if each could infect many people, which limits memory.
+            batch = (load[own[cases]].cumsum() / BATCH).astype(int)
+            for part in np.split(np.arange(cases.size), np.flatnonzero(np.diff(batch)) + 1):
+                found = [np.zeros((3, 0), int), *self._attempts(cases[part], course[part], due > day, generator)]
+                left, right, wait = np.concatenate(found, 1)
+                when, known = day + wait, due[right]
+                soon = when <= np.minimum(known, days - 1)
+                left, right, when, known = left[soon], right[soon], when[soon], known[soon]
+                np.minimum.at(due, right, when.astype(due.dtype))
+                time[right[when < known]] = np.inf
+                # Several attempts by one case on a day count once, or a case that meets someone often would be named too
+                # often. Then a random time decides who was first on that day.
+                right, left = np.divmod(np.unique((right * size + left)[when == due[right]]), size)
+                luck = generator.random(right.size)
+                np.minimum.at(time, right, luck)
+                first = luck == time[right]
+                infector[right[first]] = left[first]
+        infected = np.where(due == days, NEVER, due.astype(int))
         return EpidemicDraw(infected, symptoms, infector)
 
     def early(self) -> Array:

@@ -1,4 +1,5 @@
 import pickle
+import tracemalloc
 from dataclasses import replace
 from itertools import product
 from math import comb
@@ -7,8 +8,9 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from socialsim import Course, Epidemic, Network, days_to_reach, rng
-from socialsim.epidemic import NEVER, first_infection, growth_rate
+from socialsim import Course, Epidemic, EpidemicDraw, Network, days_to_reach, rng
+from socialsim import epidemic as module
+from socialsim.epidemic import NEVER, first_infection, growth_rate, hazard
 from socialsim.growth import early_growth
 
 COURSE = Course(incubation_mean=5.8, incubation_shape=3.7, peak=-1, sd=2.2, risk=0.3)
@@ -60,7 +62,7 @@ def every_day(epidemic, generator):
     """Draw every contact of every day, and pass the infection along. It uses nothing from the module but the parameters."""
     course, people = epidemic.course, epidemic.network.group.size
     edges = epidemic.network.draw(generator)
-    infected, symptoms = np.full(people, 10**6), np.zeros(people, int)
+    infected, symptoms, infector = np.full(people, 10**6), np.zeros(people, int), np.full(people, NEVER)
     alone = generator.random(people) < course.isolated
 
     def infect(who, day):
@@ -71,15 +73,19 @@ def every_day(epidemic, generator):
     infect(generator.permutation(people)[: epidemic.first_cases], 0)
     for day in range(1, edges.n_days):
         today = edges.day == day
-        new = set()
+        new: dict[int, list[int]] = {}
         for one, other in ((edges.left[today], edges.right[today]), (edges.right[today], edges.left[today])):
             since = day - symptoms[one]
             risk = course.risk * np.exp(-(((since - course.peak) / course.sd) ** 2) / 2)
             risk[alone[one] & (since >= course.isolation_delay)] = 0
             passed = (infected[one] < day) & (infected[other] > day) & (generator.random(len(one)) < risk)
-            new |= set(other[passed].tolist())
+            for source, person in zip(one[passed].tolist(), other[passed].tolist(), strict=True):
+                new.setdefault(person, []).append(source)
         infect(np.array(sorted(new), int), day)
-    return np.where(infected == 10**6, NEVER, infected)
+        for person, sources in new.items():
+            infector[person] = generator.choice(sources)
+    never = infected == 10**6
+    return EpidemicDraw(np.where(never, NEVER, infected), np.where(never, NEVER, symptoms), infector)
 
 
 SETTINGS = {
@@ -101,11 +107,160 @@ def test_epidemics_match_a_loop_over_every_contact(name):
         return ((infected[:, None] != NEVER) & (infected[:, None] <= looks)).sum(0)
 
     ours = np.array([count(epidemic.draw(rng.stream(1, number, "ours")).infected) for number in range(repetitions)])
-    theirs = np.array([count(every_day(epidemic, rng.stream(1, number, "theirs"))) for number in range(repetitions)])
+    theirs = np.array([count(every_day(epidemic, rng.stream(1, number, "theirs")).infected) for number in range(repetitions)])
     error = ((ours.var(0) + theirs.var(0)) / repetitions) ** 0.5
     assert np.all(np.abs(ours.mean(0) - theirs.mean(0)) < 4 * error)
     assert stats.ks_2samp(ours[:, -1], theirs[:, -1]).pvalue > 1e-3
     assert 6 < ours[:, -1].mean() < 0.95 * epidemic.network.group.size or name.startswith("many")
+
+
+def uneven_ties(people=36):
+    """People who are all different. Some meet every day for certain, some often, most rarely, and some never."""
+    generator = np.random.default_rng(7)
+    chance = np.triu(generator.choice([0, 0.01, 0.03, 0.5, 1], (people, people), p=[0.3, 0.36, 0.3, 0.02, 0.02]) * 1.0, 1)
+    return Network(tuple(map(str, range(people))), np.arange(people), np.ones((60, people), bool), chance + chance.T, 0.5)
+
+
+MIXED = {
+    "all different": Epidemic(uneven_ties(), replace(COURSE, isolated=0.5), 3),
+    "certain to infect": Epidemic(uneven_ties(), replace(COURSE, risk=1.0, isolated=0.8, isolation_delay=-2), 1),
+    "groups and activity": SETTINGS["all"],
+    "crowded": Epidemic(network(12, 60, [[1.0, 0.6], [0.6, 0.9]], persistence=0.4, activity=np.arange(1, 13) / 4), replace(COURSE, risk=0.15), 4),
+}
+# Ways to draw, by the constants that choose between them. Each must give the same distribution.
+WAYS = {
+    "as chosen": {},
+    "every pair": {"LISTED": -1},
+    "attempts": {"LISTED": 100},
+    "attempts at a common hazard": {"LISTED": 100, "CLASSES": 1, "TABLE": 0, "STEPS": 4, "LOWEST": 0.01},
+    "every pair with its own hazard": {"LISTED": -1, "CLASSES": 1, "TABLE": 0},
+    "a few pairs at once": {"BLOCK": 50, "BATCH": 20},
+}
+
+
+def fresh(epidemic, way, monkeypatch):
+    """Return a copy that has prepared nothing yet, to be drawn in this way."""
+    for name, value in WAYS[way].items():
+        monkeypatch.setattr(module, name, value)
+    return replace(epidemic)
+
+
+def describe(epidemic, drawn):
+    """Return totals of one epidemic: how many by some days, when, by whom, and how long after the infector."""
+    infected, symptoms, infector = drawn
+    later = np.flatnonzero(infected > 0)
+    source, half = infector[later], infected.size // 2
+    late = [(infected <= day)[infected != NEVER].sum() for day in (3, 6, 10, 15, 25, 59)]
+    between = [f(after[later] - after[source]) for after in (infected, symptoms) for f in (np.sum, lambda days: np.sum(days**2))]
+    who = [(infected[source] == 0).sum(), (source < half).sum(), (later < half).sum(), ((source < half) & (later < half)).sum()]
+    counts = np.bincount(source, minlength=infected.size)
+    return [*late, *between, *who, (infected[later] < symptoms[source]).sum(), (counts**2).sum(), symptoms[infected != NEVER].sum()]
+
+
+@pytest.fixture(scope="module")
+def simulated():
+    """Totals of 800 epidemics in each setting, from every contact."""
+    return {name: np.array([describe(e, every_day(e, rng.stream(11, n, "theirs"))) for n in range(800)]) for name, e in MIXED.items()}
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", MIXED)
+def test_every_way_to_draw_matches_a_loop_over_every_contact(name, way, simulated, monkeypatch):
+    epidemic, theirs = fresh(MIXED[name], way, monkeypatch), simulated[name]
+    ours = np.array([describe(epidemic, epidemic.draw(rng.stream(11, number, "ours"))) for number in range(800)])
+    error = ((ours.var(0) + theirs.var(0)) / 800) ** 0.5
+    # There are 408 of these comparisons. At 4 errors, one of them would fail by chance for about 1% of seeds.
+    assert np.all(np.abs(ours.mean(0) - theirs.mean(0)) <= 4.5 * error)
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", MIXED)
+def test_first_attempts_fall_on_the_right_days(name, way, monkeypatch):
+    """Everyone is a case at once, so that each pair of people, course and day is seen often."""
+    epidemic, people = fresh(MIXED[name], way, monkeypatch), MIXED[name].network.group.size
+    weight, _, risk = epidemic.course.kinds()
+    some = np.argsort(weight)[-6:]
+    generator, seen = rng.stream(12, 0, name + way), np.zeros((people, people, risk.shape[1] + 1))
+    course = np.resize(some, people)
+    for _ in range(200):
+        first = np.full((people, people), risk.shape[1] + 1)
+        for left, right, wait in epidemic._attempts(np.arange(people), course, np.arange(people) % 5 != 0, generator):
+            np.minimum.at(first, (left, right), wait)
+        np.add.at(seen, (*np.indices(first.shape), first - 1), 1)
+    one, other = np.indices((people, people))
+    chance = epidemic.network.chance(one, other)
+    expected = np.stack([first_infection(row, epidemic.network.persistence, risk[[way]])[0] for row, way in zip(chance, course, strict=True)])
+    expected[:, ::5] = 0  # These are not free.
+    assert not seen[:, ::5, :-1].any()
+    seen, left_over = seen[..., :-1], 200 * expected * (1 - expected)
+    assert not seen[expected == 0].any()
+    # By case and day, by other person and day, and by course and size of the chance.
+    level = np.digitize(chance, [0.02, 0.1, 0.55, 0.99])
+    for total in (
+        lambda table: table.sum(1),
+        lambda table: table.sum(0),
+        lambda table: np.stack([table[(course[:, None] == way) & (level == place)].sum(0) for way in some for place in range(5)]),
+    ):
+        spread = total(left_over)
+        gap = (total(seen) - 200 * total(expected))[spread > 5] / spread[spread > 5] ** 0.5
+        assert gap.size > 30
+        assert np.abs(gap).max() < 5
+        assert np.mean(gap**2) < 1 + 4 * (2 / gap.size) ** 0.5
+
+
+ONE_DAY = Course(incubation_mean=1e-4, incubation_shape=30, peak=1, sd=0.02, risk=1.0)  # Infects on the next day only.
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_two_who_infect_someone_on_one_day_are_equally_likely_to_be_first(way, monkeypatch):
+    """Even if one of them meets that person far more often. Counting attempts and not people would favor it."""
+    chance = np.array([[0, 0, 0.9], [0, 0, 0.3], [0.9, 0.3, 0]])
+    epidemic = fresh(Epidemic(Network(("a", "b", "c"), np.arange(3), np.ones((2, 3), bool), chance), ONE_DAY, 2), way, monkeypatch)
+    sources = []
+    for number in range(9000):
+        infected, _, infector = epidemic.draw(rng.stream(13, number, "draw"))
+        if infected[2] != 0:
+            sources.append(infector[2])
+    observed = [sources.count(source) for source in (0, 1, NEVER)]
+    expected = np.array([0.9 * 0.7 + 0.9 * 0.3 / 2, 0.1 * 0.3 + 0.9 * 0.3 / 2, 0.1 * 0.7])
+    assert sum(observed) > 2800
+    assert stats.chisquare(observed, sum(observed) * expected).pvalue > 1e-3
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_certain_infections_go_round_a_ring_one_person_a_day(way, monkeypatch):
+    ring = replace(listed([(place, (place + 1) % 9) for place in range(9)], 9), present=np.ones((4, 9), bool))
+    epidemic = fresh(Epidemic(ring, ONE_DAY), way, monkeypatch)
+    for number in range(20):
+        infected, symptoms, infector = epidemic.draw(rng.stream(14, number, "draw"))
+        steps = np.abs(np.arange(9) - np.flatnonzero(infected == 0)[0])
+        steps = np.minimum(steps, 9 - steps)
+        # The calendar has four days, so the person on the other side of the ring is never reached.
+        assert np.array_equal(infected, np.where(steps < 4, steps, NEVER))
+        assert np.array_equal(symptoms, infected)
+        later = infected > 0
+        assert np.array_equal(steps[infector[later]], steps[later] - 1)
+
+
+@pytest.mark.parametrize("persistence", [0, 0.6, 1])
+def test_hazards_rise_with_the_chance_of_a_contact_on_every_day(persistence):
+    """So the hazard of the most active people in a class is a limit for the others."""
+    chance = np.r_[0, np.geomspace(1e-9, 1, 300)]
+    up_to = hazard(chance[:, None], persistence, np.random.default_rng(1).random((20, 12)) * 0.6)
+    assert np.all(np.diff(np.diff(up_to, prepend=0), axis=0) > -1e-12)
+    assert hazard(np.ones(1), persistence, np.array([[0.5, 1.0, 0.2]])) == pytest.approx(np.array([[np.log(2), np.inf, np.inf]]))
+
+
+def test_people_who_all_differ_need_little_memory():
+    people, generator = 6000, np.random.default_rng(1)
+    epidemic = Epidemic(network(people, 120, CHANCE / 60, activity=generator.gamma(0.5, 2, people) + 1e-9), COURSE, 20)
+    tracemalloc.start()
+    drawn = epidemic.draw(rng.stream(1, 0, "draw"))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert np.count_nonzero(drawn.infected != NEVER) > 1000
+    # A table of chances by pair, course and day would need hundreds of gigabytes.
+    assert peak < 200e6
 
 
 def reed_frost(people, chance):
@@ -300,12 +455,13 @@ def test_early_does_not_depend_on_how_people_are_listed(persistence):
 def test_early_growth_is_seen_in_a_large_population():
     epidemic = Epidemic(crowd(200_000, 10, 45, persistence=0.6), replace(COURSE, risk=0.035), 30)
     rate = growth(epidemic.early())
-    drawn = [epidemic.draw(rng.stream(3, number, "draw")).infected for number in range(12)]
+    drawn = [epidemic.draw(rng.stream(3, number, "draw")).infected for number in range(60)]
     new = np.mean([np.bincount(infected[infected != NEVER], minlength=45) for infected in drawn], 0)
     # The first people were all infected on one day, so let their traces fade first.
     seen = np.log(new[32:39].sum() / new[18:25].sum()) / 14
     assert new.sum() < 0.05 * 200_000
-    assert seen == pytest.approx(rate, abs=0.004)
+    # In 480 outbreaks it was 0.002 below, as people begin to run out, with a simulation error of 0.0006 for 60 of them.
+    assert seen == pytest.approx(rate, abs=0.005)
 
 
 def test_isolation():
@@ -330,6 +486,7 @@ def test_draws_tell_a_consistent_story():
     later = infected > 0
     assert np.all(infected[infector[later]] < infected[later])
     assert np.all(symptoms[reached] >= infected[reached])
+    assert all(values.dtype == int and values.shape == (200,) for values in (infected, symptoms, infector))
 
 
 def test_no_risk_no_spread():
@@ -349,7 +506,17 @@ def test_days_to_reach_by_hand():
 def test_epidemics_cross_processes():
     epidemic = SETTINGS["all"]
     copy = pickle.loads(pickle.dumps(epidemic))
-    assert np.array_equal(copy.draw(rng.stream(1, 0, "draw")).infected, epidemic.draw(rng.stream(1, 0, "draw")).infected)
+    assert all(map(np.array_equal, copy.draw(rng.stream(1, 0, "draw")), epidemic.draw(rng.stream(1, 0, "draw"))))
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_the_same_generator_gives_the_same_epidemic(name):
+    epidemic = MIXED[name]
+    first = epidemic.draw(rng.stream(1, 0, "draw"))
+    epidemic.draw(rng.stream(1, 1, "draw"))
+    for again in (epidemic, replace(epidemic), replace(epidemic, network=replace(epidemic.network, group=epidemic.network.group.astype(np.int8)))):
+        assert all(map(np.array_equal, first, again.draw(rng.stream(1, 0, "draw"))))
+    assert not np.array_equal(first.infected, epidemic.draw(rng.stream(1, 1, "draw")).infected)
 
 
 @pytest.mark.parametrize(
