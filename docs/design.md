@@ -90,6 +90,12 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Only pairs with an infected person are drawn.** Pairs in a `Network` do not affect each other. When someone is infected, the day on which they would first infect each other person therefore has an exact distribution, and one draw from it replaces every contact between the two. Everyone is infected on the earliest of these days. The tests compare this with a loop over every contact. It would be wrong for a network with limits on contacts, or with shared events.
 
+**Cases of one day infect others by attempts, and not pair by pair.** The hazard of a pair up to a day is minus the logarithm of the chance that no infection has come by then. Let attempts come to each pair independently, at random, with the hazard as their expected number. The chance that none has come by a day is then right for every day, so the first attempt falls on the right day. The attempts on a million pairs together are one Poisson number, and each falls on one of the pairs at random. Time therefore grows with infections and not with pairs. Three details keep this exact:
+
+- **Several attempts by one case on a day count once.** Of all cases that infect a person on the same day, each is equally likely to be named. Counting attempts would favor a case that meets the person often.
+- **People who differ share the hazard of the most active of them.** An attempt is then kept with the ratio of the pair's own hazard on that day to the shared one. The ratio never exceeds 1, because a higher chance of a contact raises the hazard on every day.
+- **If an infection is likely or certain, every pair is listed**, because the hazard is then large or infinite. The day comes from the same hazard.
+
 **A typical case cannot infect the person who infected it.** Early growth comes from the largest eigenvalue of infections between kinds of people, counted over pairs of infector and case and not over people. A version that counted people gave 1.78 infections per case in one network where people meet the same others every day, four on average. The right number is 1.35 there, and 1.02 if everyone meets exactly four. In a large crowd the two versions agree, which hid the mistake until lasting pairs were tried.
 
 **`recorded` leaves out people running out.** For an `EpidemicCell` it is what an outbreak with endless people would show. So the gap from the truth is due to reporting, and the rest of the bias comes from the population and from chance.
@@ -123,6 +129,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
 
+Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version.
+
 ## When Rust would be worth it
 
 The engine is NumPy. Move `AgentEngine` behind the same `Engine` protocol to Rust when both hold:
@@ -133,5 +141,7 @@ The engine is NumPy. Move `AgentEngine` behind the same `Engine` protocol to Rus
 Existing tests would then compare the Rust engine with the current ones.
 
 **Networks do not need it** (2026-12-31). A study with 400 people, 28 days and 1,000 repetitions took 0.3 minutes of the 10 it was allowed. [The study](../research/contact_networks/README.md#speed-and-memory) has the measurements.
+
+**Epidemics do not need it either** (2027-01-01). One outbreak among 8 million people took @@ seconds. [The plan](plans/fast-outbreaks-plan.md#measurements) has the measurements.
 
 Memory limits groups sooner than time limits people. A kernel holds `8 * K * G**2 * (G + 1)**2` bytes for `G` groups, where `K` is 1, or the number of strata if errors differ between them. At 100 groups that is 778 MiB, or 21 GiB for 28 days, and making it takes twice as much. Keep to a few dozen groups, or fewer if loss differs by day.
