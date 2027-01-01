@@ -215,12 +215,12 @@ for dated in ("report", "symptoms"):
 
 ```text
 infections per case 1.61
-10% infected after 28 days (19 to 59); never in 8% of outbreaks
+10% infected after 29 days (18 to 54); never in 8% of outbreaks
 growth by day of report: true 1.11, recorded 1.11
 growth by day of symptoms: true 1.11, recorded 0.99
 ```
 
-Growth and infections per case are exact, so estimates can be scored against them. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
+Growth and infections per case are exact, so estimates can be scored against them. An outbreak among 8 million people in 8 groups with 5 levels of activity took 7 seconds. For so many people, give `present` as `np.broadcast_to(True, (days, people))`, which takes almost no memory. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
 
 ## Two engines
 
@@ -251,7 +251,7 @@ Both use the same observation kernel and give the same expected counts.
 
 ### How long does an infection take to spread?
 
-[research/spread](research/spread/README.md) uses a made-up town with infection timing from the study below. When one person starts it, four in ten outbreaks die out, and 95% of the rest take 28 to 77 days to reach 10% of 2,000 people. If people meet the same four others every day, it nearly stops at equal risk per contact, and goes further and faster at equal early growth.
+[research/spread](research/spread/README.md) uses a made-up town with infection timing from the study below. When one person starts it, almost four in ten outbreaks die out, and 95% of the rest take 28 to 76 days to reach 10% of 2,000 people. If people meet the same four others every day, it nearly stops at equal risk per contact, and goes further and faster at equal early growth.
 
 ### Did most infections happen before symptoms?
 

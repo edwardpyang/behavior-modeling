@@ -61,7 +61,7 @@ study-contact-networks:
 	uv run python research/contact_networks/benchmark.py
 	uv run python research/contact_networks/forecasts.py --workers $(WORKERS)
 
-# About 30 minutes with two workers.
+# About six minutes with two workers.
 study-spread:
 	uv run python research/spread/spread.py --workers $(WORKERS)
 

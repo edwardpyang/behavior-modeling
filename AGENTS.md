@@ -51,7 +51,7 @@ Breaking one of these gives wrong answers without an error. [docs/design.md](doc
 - **Draws of pairs agree with expected records.** `tests/test_timing.py` checks each error in `Dates` alone and all together. Add new errors there.
 - **Draws of networks agree with expected records.** `tests/test_network_observation.py` checks activity, persistence, absences, visibility and lost contacts, alone and together. Add new ones there.
 - **Recording never changes who meets.** `NetworkCell` draws every contact before anything about recording, and each pair uses one random number a day. The block size then changes nothing.
-- **Epidemics agree with a loop over every contact.** `tests/test_epidemic.py` checks persistence, activity and isolation, alone and together. Add new ones there. `Epidemic` relies on pairs that do not affect each other, so a network without that needs another way to draw.
+- **Epidemics agree with a loop over every contact.** `tests/test_epidemic.py` checks persistence, activity and isolation, alone and together, for every way in which `Epidemic` can draw them. Add new ones there, and new ways to `WAYS`. `Epidemic` relies on pairs that do not affect each other, so a network without that needs another way to draw.
 - **Early growth leaves out the infector.** Check any change to it with lasting pairs, where counting the infector shows.
 - **Engines agree on expected counts.** Each must match `World.expected()` for every setting. `tests/test_engines.py` checks this; add new engines there.
 - **Streams are named.** Get randomness from `rng.stream(seed, repetition, component, scope)`. Never seed from a worker, a loop position or the clock.
