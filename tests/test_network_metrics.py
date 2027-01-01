@@ -185,6 +185,7 @@ def test_results_depend_on_neither_workers_nor_other_cells():
     cells = {"even": small_cell(), "uneven": NetworkCell(Network(**vars(small_cell().network) | {"present": here}), 0.8 * here)}
     analyses = {"naive": Analysis(QUESTION, standardized)}
     one, *others = (Experiment(cells, analyses, 24, seed=2).run(workers) for workers in (1, 2, 3))
+    assert all(one.truth == other.truth for other in others)
     alone = Experiment({"uneven": cells["uneven"]}, analyses, 24, seed=2).run()
     for key, estimates in one.estimates.items():
         assert all(np.array_equal(estimates, other.estimates[key], equal_nan=True) for other in others)
