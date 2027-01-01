@@ -233,7 +233,7 @@ Each model has the same groups, days, expected contacts, share recorded (80%) an
 
 - **A network costs more when only the groups matter**, about 30 times as much as independent events with 400 people. Use one if the question needs both people: who has many contacts, which pairs return, or what is lost when a person is not seen.
 - **The number of pairs decides the cost**, and not the number of contacts: 79,800 pairs a day with 400 people and 1,999,000 with 2,000.
-- **Setup is separate** and happens once: 13 ms with 400 people and about 0.3 s with 2,000. It is nearly the same for every model, because all of them need the expected contacts.
+- **Setup is separate** and happens once: about 1 ms, with 400 people or 2,000, for every model. All of them need the expected contacts, which are added up over people who are alike, as everyone in a group is here. It took 13 ms and 0.3 s when every pair was listed. With a different activity for each person, expected contacts take about 3 ms and 40 ms.
 - **Habits used more memory than the budget** at 1,230,000 records: 1,292 MiB, against 276 MiB for the network. That engine keeps every event at once.
 - **The number of groups hardly changes the time, but it sets the memory.** With 80 groups a process used 739 MiB. With 100, or with 40 and loss that differs by day, the table of recording chances alone would pass 1 GiB while it is made, so those cases were skipped.
 

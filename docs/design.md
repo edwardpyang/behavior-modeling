@@ -82,6 +82,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **A contact is split half and half between its two directions.** The table then has the form that other questions expect. The halves are one observation, so totals count contacts.
 
+**Expected contacts are added up over people who are alike.** People of one group and activity have the same chances, so `Network.expected` needs only the total weight of each such kind on each day, where a weight is presence times visibility. Within a kind it adds up products of two different people. It does not subtract squares from a squared total, which can lose every digit. It also avoids matrix products, whose last digits can depend on the number of threads.
+
 **A person is seen or not for a whole day.** Contacts of one person are then lost together. `Pipeline` loses contacts one by one. It must treat both directions alike and leave labels alone, because a contact has no direction and it is not clear what a wrong label for one end would mean.
 
 **Not recorded and not there are different.** `summarize_edges` compares a pair on two days only if both people were present and seen on both. It gives no answer where nobody could have been seen, and 0 where people were seen and met nobody.
@@ -120,6 +122,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 ## Reproducibility
 
 `Experiment.manifest()` holds the configuration, a checksum, and package and platform versions. Large arrays appear as checksums, so keep the inputs too.
+
+Expected counts are the same for any number of workers or threads on one machine with the same packages. Their last digits can differ between machines or versions.
 
 NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
 
