@@ -261,6 +261,10 @@ Both use the same observation kernel and give the same expected counts.
 
 [research/exit_wave](research/exit_wave/README.md) takes published online surveys from Sichuan, China, after controls ended in December 2022. The published 64% and 74% count different things. Counted alike, they contradict each other unless the people who answered changed. Under made-up limits on who answers, January's survey alone allows 46% to 90% infected, and both allow 78% to 90%.
 
+### Can reported contacts predict a wave?
+
+[research/hong_kong](research/hong_kong/README.md) takes what people in Hong Kong said about their contacts before and during the COVID-19 wave of 2022, and asks whether it could be checked against how many were infected. It could not: four different accounts of the wave all fit. Early growth is known too roughly, and a close match is easy to find by chance.
+
 The next three studies use made-up data.
 
 ### What does knowing both people in a contact add?
