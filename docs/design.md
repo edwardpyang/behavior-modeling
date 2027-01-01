@@ -108,6 +108,10 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 
 **Pairs who are likely to meet are listed.** A pair whose odds of meeting are above 1 is listed, and every other pair gets proposals. So the work is at most twice the expected contacts of a day if everyone were there, however uneven activity is. Until version 0.5.0 whole groups were listed or not. One person with nearly all of the activity among 10,000 then caused 48 million proposals for 15,000 contacts. What is kept to choose partners grows with people times groups: about 1.5 MiB for 10,000 people in 8 groups, and 39 MiB in 256.
 
+**A `Campaign` goes through every exposure.** An `Epidemic` draws the first contact that infects, which needs every contact to work on its own. Here the chance depends on how many came before, so contacts are drawn first and then counted. That costs as much as drawing the contacts. It also means that `Campaign.spread` can run on real contacts.
+
+**The trend has one number.** The hazard of exposure `k` is that of the first times `k ** trend`. That covers "one is enough", "several are needed" and "interest fades", and fits with a complementary log-log model. A chance that first rises and then falls does not fit it: look at the table of `exposure_table` too.
+
 **Settings cannot change.** Networks, cells and epidemics keep what they have worked out from their arrays. If someone changed an array in place, results would mix old and new values, and a worker could get others than the main process. So every class of settings that holds arrays keeps read-only copies, through `Settings` in `arrays.py`. Use `dataclasses.replace` to get changed settings.
 
 **Pickled settings are for other processes, and not for storage.** Another version refuses them, with an error that says so. It could hold other things or draw in another way: a `SparseNetwork` of version 0.5.0 would give other contacts for the same seed. Store the inputs and the manifest, and make the settings again.
@@ -125,6 +129,8 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 - `Epidemic` lets everyone develop symptoms, and has no overlap between circles of contacts. `early` is exact only without such overlap.
 - `Epidemic.contacts` changes contacts for everyone alike. Pairs who met yesterday repeat that as often as ever, so with `persistence` contacts follow a change with a delay. `early` and expected reports describe contacts that stay as they are.
 - `Epidemic.protection` lowers the risk of each contact, for good. It can make a protected pair meet *more* often later than an unprotected pair that has not infected each other, so attempts to infect are drawn at a hazard that holds for every level of protection (`highest_hazard`), and not at that of the least protected.
+- `Campaign` keeps its response the same over time, takes ads to reach people independently of each other, and lets nobody give it up or meet others because of it.
+- `fit_trend` takes people of one kind as alike. If willingness varies among them, the trend comes out too low. If willing people also meet more people who show it, it comes out too high. [A study](../research/sharing/README.md) has the sizes.
 - `GrowthFit` takes days as independent. Its intervals are too narrow in an outbreak, and the coverage column shows by how much.
 - `Outbreak` has no time, no immunity, and no limit on contacts except `most` for each setting. Tracing one link does not depend on others.
 - `Pairs` takes the time of infection and the incubation period as independent, and the same throughout an outbreak. Infectors who never have symptoms have no place in it. Generation times are left out, because they need the infector's own time of infection.
@@ -145,7 +151,7 @@ Expected counts are the same for any number of workers or threads on one machine
 
 NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
 
-Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version. Version 0.4.0 adds fields to `Epidemic`, which changes the manifest of cells that hold one. Their draws stay the same. Version 0.5.0 changes no draws. Version 0.6.0 changes those of a `SparseNetwork`, from the same distribution, and its manifest then says `proposals 2`.
+Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version. Version 0.4.0 adds fields to `Epidemic`, which changes the manifest of cells that hold one. Their draws stay the same. Version 0.5.0 changes no draws. Version 0.6.0 changes those of a `SparseNetwork`, from the same distribution, and its manifest then says `proposals 2`. Version 0.7.0 adds `Campaign` and changes no draws.
 
 ## When Rust would be worth it
 
