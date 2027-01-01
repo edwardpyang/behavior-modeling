@@ -1,6 +1,6 @@
 # Hong Kong 2022: contacts that change, immunity, and a test of the model
 
-**Status:** ⏳ Partially implemented (2026-12-31), and stopped after milestone 1 by its own rule. The test cannot tell the versions apart, see [the report](../../research/hong_kong/README.md). Milestones 2 to 4 would still be useful to simulate rules that change, and need a reason of their own.
+**Status:** ⏳ Partially implemented (2027-01-01). Milestones 1 to 4 are done. Milestone 5, the test of Hong Kong, will not be run: milestone 1 showed that it cannot tell the versions apart, see [the report](../../research/hong_kong/README.md). Milestones 2 to 4 were built for another reason: to compare what could be done in a made-up epidemic.
 
 _Original status: 📋 Not started (2026-12-31)._
 
@@ -77,6 +77,15 @@ Not the library: one equation for new infections each day, with early growth of 
 - The rules reject the wrong one of the two extremes in 66% to 73% of tries, and versions that differ in one thing in 3% to 40%.
 - **14 deliberate mistakes were made one at a time.** The tests caught 13. One mixed up which version is true, and a test was added for it.
 
+## What milestones 2 to 4 built
+
+- **Protection needed no separate classes.** The plan feared that attempts could not be thinned by protection when contacts persist. They can, with a higher hazard to start from: the one that takes each contact at the chance that a pair has met *without* knowing that no infection happened (`highest_hazard`). It holds for every level of protection.
+- **Tables are shared between days** that are followed by the same contacts. One table for each day made a draw about 20 times slower.
+- **Two small additions**, because comparing choices needs them: `first_cases` can name people, and `arrivals` infects people from outside on given days.
+- **Checks.** Seven settings and six ways of drawing agree with the loop over every contact. Without the new fields, 303 outbreaks were bit for bit the same as in version 0.3.0.
+- **17 deliberate mistakes were made one at a time.** The tests caught 15. Two slipped through: people who arrive infected kept an earlier infector, and early growth counted chains through immune people. Each now has a test.
+- **Time for 8 million people, 40 kinds, 200 days, one core:** 3 to 7 seconds with or without changing contacts, and 18 to 24 with protection as well. Peak memory 1.2 GiB. One or two draws each.
+
 ## Rules for the test
 
 1. Inputs come only from the rows marked "Input", and early growth from cases up to February 20. Nothing is fitted to anything held out.
@@ -148,9 +157,9 @@ Each milestone ends with `make check` and an update of the status above.
 |      | Milestone                 | Done when                                                                                                                                                                              |
 | ---- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 ✅ | Inputs                    | Every figure above is checked against its original. Periods, unevenness and growth are worked out by a script that reads the public data from outside the repository. Ranges are fixed |
-| 2    | Contacts that change      | Draws match a loop over every contact, with persistence and isolation. Without the factor, draws are identical bit for bit                                                             |
-| 3    | Protection                | The same, alone and together with the factor, and with persistence                                                                                                                     |
-| 4    | Early growth and the docs | `early(day)` matches closed forms and simulated growth. What `recorded` refuses is tested                                                                                              |
+| 2 ✅ | Contacts that change      | Draws match a loop over every contact, with persistence and isolation. Without the factor, draws are identical bit for bit                                                             |
+| 3 ✅ | Protection                | The same, alone and together with the factor, and with persistence                                                                                                                     |
+| 4 ✅ | Early growth and the docs | `early(day)` matches closed forms and simulated growth. What `recorded` refuses is tested                                                                                              |
 | 5    | The test                  | All four versions are run under the rules, and the report opens with what failed                                                                                                       |
 
 **Stop after milestone 1** if the ranges of the inputs are so wide that every version passes. Use the small equation above to find out, before changing the library.

@@ -97,10 +97,16 @@ class EpidemicCell:
         return self.epidemic.early()
 
     def recorded(self) -> Array:
-        """Return expected counts by day, [D], while nobody runs out of people to infect."""
+        """Return expected counts by day, [D], while nobody runs out of people to infect.
+
+        This needs contacts that stay the same, and no arrivals. The first cases count as typical ones, so chosen
+        first cases who meet more people than that lead to more reports than this.
+        """
+        if self.epidemic.arrivals is not None or (self.epidemic.contacts is not None and np.ptp(self.epidemic.contacts)):
+            raise ValueError("expected reports are not known if contacts change or people arrive; draw the epidemic instead")
         days, infects = self._days, self.epidemic.early().sum(0)
         cases = np.zeros(days)
-        cases[0] = self.epidemic.first_cases
+        cases[0] = self.epidemic.starting
         for day in range(1, days):
             back = min(day, len(infects))
             cases[day] = cases[day - back : day] @ infects[:back][::-1]

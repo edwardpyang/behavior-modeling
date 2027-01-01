@@ -1,6 +1,6 @@
 [project]
 name = "socialsim"
-version = "0.3.0"
+version = "0.4.0"
 description = "Simulate a known world, observe it imperfectly, and measure what your statistics recover."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -130,3 +130,17 @@ def test_impossible_reports_are_refused(wrong):
 def test_share_must_cover_the_days():
     with pytest.raises(ValueError, match="28 days"):
         EpidemicCell(LARGE, Reports(share=np.ones(7))).recorded()
+
+
+def test_expected_reports_need_contacts_that_stay():
+    def expected(**changes):
+        return EpidemicCell(replace(LARGE, **changes)).recorded()
+
+    half_risk = expected(course=replace(COURSE, risk=COURSE.risk / 2))
+    assert expected(protection=np.full(50_000, 0.5)) == pytest.approx(half_risk, rel=1e-9)
+    assert expected(contacts=np.full(DAYS, 0.5)) == pytest.approx(half_risk, rel=1e-3)
+    assert np.array_equal(expected(first_cases=np.arange(40)), expected())
+    for changed in (replace(LARGE, contacts=np.linspace(0, 1, DAYS)), replace(LARGE, arrivals=np.ones(DAYS))):
+        assert EpidemicCell(changed).draw(np.random.default_rng(1)).sum() > 0
+        with pytest.raises(ValueError, match="contacts change or people arrive"):
+            EpidemicCell(changed).recorded()
