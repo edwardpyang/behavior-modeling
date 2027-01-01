@@ -146,6 +146,6 @@ Existing tests would then compare the Rust engine with the current ones.
 
 **Networks do not need it** (2026-12-31). A study with 400 people, 28 days and 1,000 repetitions took 0.3 minutes of the 10 it was allowed. [The study](../research/contact_networks/README.md#speed-and-memory) has the measurements.
 
-**Epidemics do not need it either** (2027-01-01). One outbreak among 8 million people took @@ seconds. [The plan](plans/fast-outbreaks-plan.md#measurements) has the measurements.
+**Epidemics do not need it either** (2027-01-01). One outbreak among 8 million people took 4 seconds if they are alike, 7 with 40 kinds of people, and 27 if everyone has their own activity. [The plan](plans/fast-outbreaks-plan.md#measurements) has the measurements.
 
 Memory limits groups sooner than time limits people. A kernel holds `8 * K * G**2 * (G + 1)**2` bytes for `G` groups, where `K` is 1, or the number of strata if errors differ between them. At 100 groups that is 778 MiB, or 21 GiB for 28 days, and making it takes twice as much. Keep to a few dozen groups, or fewer if loss differs by day.

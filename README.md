@@ -220,7 +220,7 @@ growth by day of report: true 1.11, recorded 1.11
 growth by day of symptoms: true 1.11, recorded 0.99
 ```
 
-Growth and infections per case are exact, so estimates can be scored against them. Outbreaks among millions of people are possible: one took @@ seconds for 8 million with 40 kinds of activity and group. Use `np.broadcast_to(True, (days, people))` for `present` then, which takes no memory. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
+Growth and infections per case are exact, so estimates can be scored against them. An outbreak among 8 million people in 8 groups with 5 levels of activity took 7 seconds. For so many people, give `present` as `np.broadcast_to(True, (days, people))`, which takes almost no memory. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
 
 ## Two engines
 

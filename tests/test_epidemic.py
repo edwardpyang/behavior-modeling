@@ -240,6 +240,22 @@ def test_certain_infections_go_round_a_ring_one_person_a_day(way, monkeypatch):
         assert np.array_equal(symptoms, infected)
         later = infected > 0
         assert np.array_equal(steps[infector[later]], steps[later] - 1)
+        assert np.all(infector[~later] == NEVER)
+
+
+def test_a_calendar_of_more_than_256_days():
+    ring = replace(listed([(place, (place + 1) % 620) for place in range(620)], 620), present=np.ones((300, 620), bool))
+    infected, _, _ = Epidemic(ring, ONE_DAY).draw(rng.stream(15, 0, "draw"))
+    assert np.bincount(infected + 1).tolist() == [620 - 599, 1, *[2] * 299]
+
+
+def test_blocks_go_through_every_item_once(monkeypatch):
+    monkeypatch.setattr(module, "BLOCK", 4)
+    sizes = np.array([3, 9, 1, 4])
+    entry, place = np.concatenate(list(module._blocks(sizes)), 1)
+    assert np.array_equal(entry, np.repeat(np.arange(4), sizes))
+    assert place.tolist() == [*range(3), *range(9), 0, *range(4)]
+    assert not list(module._blocks(np.zeros(0, int)))
 
 
 @pytest.mark.parametrize("persistence", [0, 0.6, 1])
@@ -261,6 +277,17 @@ def test_people_who_all_differ_need_little_memory():
     assert np.count_nonzero(drawn.infected != NEVER) > 1000
     # A table of chances by pair, course and day would need hundreds of gigabytes.
     assert peak < 200e6
+
+
+def test_smaller_batches_need_less_memory_when_everyone_infects_many(monkeypatch):
+    peak = []
+    for batch in (2**40, 2**17):
+        monkeypatch.setattr(module, "BATCH", batch)
+        tracemalloc.start()
+        Epidemic(network(3000, 30, [[1.0]]), replace(COURSE, risk=0.1), 10).draw(rng.stream(1, 0, "draw"))
+        peak.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    assert peak[1] < 0.7 * peak[0]
 
 
 def reed_frost(people, chance):
