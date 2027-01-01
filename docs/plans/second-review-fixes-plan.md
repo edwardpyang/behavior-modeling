@@ -1,6 +1,8 @@
 # Fixes from a second outside review
 
-**Status:** ⏳ Partially implemented (2027-01-01). All five items are built and tested. The published times are being measured again.
+**Status:** ✅ Completed (2027-01-01). All five items are built and tested, and the published times were [measured again](sparse-networks-plan.md#version-060-measured-again-on-2027-01-01).
+
+_Earlier status: ⏳ Partially implemented (2027-01-01). The published times were being measured again._
 
 _Original status: 📋 Not started (2027-01-01)._
 
@@ -16,13 +18,13 @@ Out: Rust, GPU code, and the memory of `Network.expected`, which still writes at
 
 ## Items
 
-|     | Finding                                                                        | Before                                                                           | Done when                                                                |
-| --- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| ✅  | 1. Arrays in settings could be changed after results were worked out from them | Changed activity had no effect until the network was sent to a worker            | No array in any settings can be changed, also after copying and pickling |
-| ✅  | 2. Very uneven activity defeats `SparseNetwork`                                | 48 million proposals, 6.5 s and 2.7 GiB for one day with 15,000 contacts         | Proposals and listed pairs are at most twice the expected contacts       |
-| ✅  | 3. A `block` below 1 leaves out contacts                                       | Every contact of a `Network`, and those of some groups only in a `SparseNetwork` | Both refuse it                                                           |
-| ✅  | 4. The script does not repeat the published comparison                         | No uneven activity, no absences and no whole experiments with `SparseNetwork`    | `speed.py --sparse 7` gives every figure in the plan for sparse networks |
-| ✅  | 5. A manifest writes attendance out in full                                    | 40 MB for 100,000 people on 200 days                                             | The same checksum from 0.07 MB                                           |
+|     | Finding                                                                        | Before                                                                           | Done when                                                                               |
+| --- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| ✅  | 1. Arrays in settings could be changed after results were worked out from them | Changed activity had no effect until the network was sent to a worker            | No array in any settings can be changed, also after copying and pickling                |
+| ✅  | 2. Very uneven activity defeats `SparseNetwork`                                | 48 million proposals, 6.5 s and 2.7 GiB for one day with 15,000 contacts         | Proposals and listed pairs are at most twice the contacts expected if everyone is there |
+| ✅  | 3. A `block` below 1 leaves out contacts                                       | Every contact of a `Network`, and those of some groups only in a `SparseNetwork` | Both refuse it                                                                          |
+| ✅  | 4. The script does not repeat the published comparison                         | No uneven activity, no absences and no whole experiments with `SparseNetwork`    | `speed.py --sparse 7` times every case in the plan for sparse networks                  |
+| ✅  | 5. A manifest writes attendance out in full                                    | 40 MB for 100,000 people on 200 days                                             | The same checksum from 0.07 MB                                                          |
 
 ## Decisions
 

@@ -230,6 +230,36 @@ Three things differ from the design:
 
 21 deliberate mistakes were made in this change, 16 of them in the sampler. The tests caught 18. Two of the others change no result. One lost the last pair of a listed block, and the test of block sizes now catches it.
 
+#### Version 0.6.0, measured again on 2027-01-01
+
+Two things changed after [a second review](second-review-fixes-plan.md):
+
+- **Each pair is proposed or listed by its own odds**, and not together with all pairs of its two groups, as "High chances" above says. One very active person had caused 48 million proposals a day for 15,000 contacts. Draws changed, and not their distribution.
+- **A script repeats the comparison.** The times above came from one that is not in the repository. These come from `uv run python research/contact_networks/speed.py --sparse 7 --repetitions 7`, which takes about five minutes, on another machine: four Intel Xeon cores at 2.3 GHz, Python 3.12.3 and NumPy 2.6.0.
+
+| Whole experiment, 2,000 people | `Network` | `SparseNetwork` | Median ratio | Lowest and highest of 7 |
+| ------------------------------ | --------: | --------------: | -----------: | ----------------------: |
+| Equal activity, full           |     5.6 s |          0.66 s |          8.5 |              7.8 to 9.2 |
+| Gamma activity, 70% attendance |     8.0 s |          0.66 s |         12.1 |            10.9 to 16.2 |
+
+No worker used more than 122 MiB. Drawing alone, with eight groups and persistence 0.64:
+
+|   People | Activity            | Contacts a day | `Network` | `SparseNetwork` | Memory of `SparseNetwork` |
+| -------: | ------------------- | -------------: | --------: | --------------: | ------------------------: |
+|      400 | Equal               |             11 |    0.03 s |          0.03 s |                   125 MiB |
+|    2,000 | Equal               |             11 |     1.1 s |          0.11 s |                   138 MiB |
+|    2,000 | Gamma               |            5.5 |     1.5 s |          0.10 s |                   127 MiB |
+|    2,000 | One person has half |              4 |     1.7 s |          0.05 s |                   125 MiB |
+|    2,000 | Equal               |             55 |     1.1 s |          0.46 s |                   229 MiB |
+|   10,000 | Equal               |             10 |     25 s¹ |           0.6 s |                   219 MiB |
+|   10,000 | Gamma               |              5 |   not run |           0.5 s |                   169 MiB |
+| 100,000¹ | Equal               |             10 |   not run |           7.1 s |                 1,175 MiB |
+| 100,000¹ | Gamma               |              5 |   not run |           8.0 s |                   686 MiB |
+
+¹ A single draw. The others are medians of 7. Gamma activity comes with 70% attendance. It and a dominant person leave fewer contacts than equal activity at the same chances between groups.
+
+With 400 people nothing is gained. 100,000 people who are alike still take more than 1 GiB, because of the contacts themselves.
+
 ## Testing strategy
 
 | What                         | Checked against                                                                                                        | Why it is independent            |
