@@ -1,6 +1,8 @@
 # Exit wave: what online surveys can say about a wave through millions of people
 
-**Status:** 📋 Not started (2026-12-31). Waits for the faster outbreak code. Milestone 1 does not need it.
+**Status:** ⏳ Partially implemented (2026-12-31). Milestone 1 is built, see [the report](../../research/exit_wave/README.md). Whether to go on is open, see "What milestone 1 found".
+
+_Original status: 📋 Not started (2026-12-31). Waits for the faster outbreak code. Milestone 1 does not need it._
 
 ## Goal
 
@@ -14,7 +16,7 @@ Sichuan has about 84 million people. Strict controls ended within weeks, few peo
 
 ### Published totals
 
-Milestone 1 checks each figure against the original. They were read from summaries of these pages.
+These are the figures as first planned. Milestone 1 corrected the first row: about 480,000 people answered from December 17 to 19. What its 46.9% counts is not stated.
 
 | Survey                    |         Answers | Tested positive | Symptoms, not tested | Counted as infected by the source |
 | ------------------------- | --------------: | --------------: | -------------------: | --------------------------------: |
@@ -61,6 +63,18 @@ One wave each among a million made-up people, with a prototype that is not revie
 
 So these surveys cannot say which row of the first table is right. A study that claims to find the true share from them would be wrong, however large the simulation.
 
+**Milestone 1 changed this.** The table takes the third survey alone. With the second as well, far fewer shares remain.
+
+## What milestone 1 found
+
+- **The surveys contradict each other unless who answers changed between them.** Infected people were at least 1.6 times as willing to answer in December as in January, compared with others.
+- **Both together allow 78% to 90%**, if infected people were at most twice as likely to answer as others, or half as likely. January alone allows 46% to 90%.
+- **It rests on one sentence**, on what "28% of the surveyed people" means. A figure on coughs supports the plain reading.
+- **The questionnaires were not found.** The sources were read through a tool that summarizes pages.
+- **11 deliberate mistakes were made one at a time, and a test caught each.** Simulated surveys, asked person by person, never fell outside the ranges when they kept to the limits.
+
+**What this means for the rest.** A large simulation would not narrow the share infected. What is missing is who answered, and no simulation can supply that. Milestones 2 to 4 are still useful for the other questions: whether growth and the day of the peak survive such surveys better than the total does. Question 1 is answered. Do the rest only if that is of interest in itself, and not to learn more about Sichuan.
+
 ## Questions
 
 1. **What range of true shares is compatible with the published totals**, and what would narrow it most: knowing who answers, who gets tested, or how many have symptoms from something else?
@@ -82,7 +96,7 @@ Out: an estimate for Sichuan or China; changes in behavior during the wave, vacc
 ## Design
 
 ```text
-research/exit_wave/exit_wave.py            NEW  worlds, surveys, bounds, tables
+research/exit_wave/exit_wave.py            NEW  bounds (built), worlds, surveys, tables
 research/exit_wave/test_exit_wave.py       NEW
 research/exit_wave/README.md               NEW  report
 Makefile, README.md                        MOD  target and summary
@@ -107,12 +121,12 @@ Nothing is added to `socialsim` at first. If the survey turns out to be useful e
 
 Each milestone ends with `make check` and an update of the status above.
 
-|     | Milestone            | Done when                                                                                                                                               |
-| --- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Sources and bounds   | Every published figure is checked against its original, with the question as asked. The bounds are computed. Decide whether the rest is worth doing     |
-| 2   | Survey and estimates | Draws match `recorded`. Estimators recover the truth in worlds without the weakness that they ignore, and fail by the expected amount in worlds with it |
-| 3   | Worlds at scale      | Results for 100,000, 1 and 8 million agree within simulation error. Time and memory are reported                                                        |
-| 4   | Study and report     | The five questions are answered, with simulation error and with failures counted                                                                        |
+|      | Milestone            | Done when                                                                                                                                               |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 ✅ | Sources and bounds   | Every published figure is checked against its original, with the question as asked. The bounds are computed. Decide whether the rest is worth doing     |
+| 2    | Survey and estimates | Draws match `recorded`. Estimators recover the truth in worlds without the weakness that they ignore, and fail by the expected amount in worlds with it |
+| 3    | Worlds at scale      | Results for 100,000, 1 and 8 million agree within simulation error. Time and memory are reported                                                        |
+| 4    | Study and report     | The five questions are answered, with simulation error and with failures counted                                                                        |
 
 **Stop after milestone 1** if the originals show that the surveys cannot be described this way, for instance if the questions differ from those above. The bounds are then the result.
 
