@@ -163,12 +163,12 @@ A place where the true share is known from a random sample of blood tests, and w
 
 | Place               | People          | Known total                                                                                                                                              | What is missing                                |
 | ------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Hong Kong, 2022     | 7.4 million     | 45% (41 to 48%), from [5,310 blood samples](https://pmc.ncbi.nlm.nih.gov/articles/PMC9941049)                                                            | Rules and vaccination changed during the wave  |
+| Hong Kong, 2022     | 7.4 million     | 45% (41 to 48%), from [5,310 blood samples](https://pmc.ncbi.nlm.nih.gov/articles/PMC9941049), mostly from blood donors                                  | Rules and vaccination changed during the wave  |
 | Manaus, 2020        | Over 2 million  | [76%](https://pmc.ncbi.nlm.nih.gov/articles/PMC7857406/), then [47.6%](https://boris.unibe.ch/189487/1/kwad226.pdf) in another analysis of the same data | Agreement on the total                         |
 | New York City, 2020 | About 8 million | [About 22%](https://www.nature.com/articles/s41586-020-2912-6)                                                                                           | The wave was cut short by a stay-at-home order |
 | Iquitos, Peru, 2020 | About 467,000   | [70% (67 to 73%)](https://pmc.ncbi.nlm.nih.gov/articles/PMC8133769)                                                                                      | Size, and daily records                        |
 
-Hong Kong is the best of these, once `Epidemic` can change chances over time and give people immunity from a vaccine. That needs its own plan. Manaus would suit a study of blood tests that fade with time, and [its data is public](https://datadryad.org/dataset/doi:10.5061/dryad.c59zw3r5n).
+Hong Kong is the best of these, once `Epidemic` can change chances over time and give people immunity from a vaccine. That is now [planned](hong-kong-plan.md). Manaus would suit a study of blood tests that fade with time, and [its data is public](https://datadryad.org/dataset/doi:10.5061/dryad.c59zw3r5n).
 
 ## Assumptions
 
