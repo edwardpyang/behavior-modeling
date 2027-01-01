@@ -112,7 +112,9 @@ Version 0.1.0 gave each person one fixed uniform draw and read it off the cumula
 - `agents_per_group` gives every group the same number of people, so people in a group with more events repeat more. That is an assumption about the group. `events_per_person` avoids it by sizing each group to its events.
 - When the true odds ratio differs between strata, the Mantel-Haenszel estimand is a weighted summary. Observation can change the weights, so `recorded` can differ from `truth` even without bias inside any stratum.
 - `Rate` treats its population as known and right.
-- `Epidemic` lets everyone develop symptoms, keeps chances the same on every day, and has no overlap between circles of contacts. `early` is exact only without such overlap.
+- `Epidemic` lets everyone develop symptoms, and has no overlap between circles of contacts. `early` is exact only without such overlap.
+- `Epidemic.contacts` changes contacts for everyone alike. Pairs who met yesterday repeat that as often as ever, so with `persistence` contacts follow a change with a delay. `early` and expected reports describe contacts that stay as they are.
+- `Epidemic.protection` lowers the risk of each contact, for good. It can make a protected pair meet *more* often later than an unprotected pair that has not infected each other, so attempts to infect are drawn at a hazard that holds for every level of protection (`highest_hazard`), and not at that of the least protected.
 - `GrowthFit` takes days as independent. Its intervals are too narrow in an outbreak, and the coverage column shows by how much.
 - `Outbreak` has no time, no immunity, and no limit on contacts except `most` for each setting. Tracing one link does not depend on others.
 - `Pairs` takes the time of infection and the incubation period as independent, and the same throughout an outbreak. Infectors who never have symptoms have no place in it. Generation times are left out, because they need the infector's own time of infection.
@@ -133,7 +135,7 @@ Expected counts are the same for any number of workers or threads on one machine
 
 NumPy may change its distribution methods between versions. Exact reproduction needs the versions in `uv.lock`; the statistics should agree within simulation error in any version.
 
-Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version.
+Version 0.3.0 draws the cases of a day together, so an `Epidemic` with the same seed gives other outbreaks than version 0.2.0, from the same distribution. Results without an `Epidemic` are the same. The manifest holds the version. Version 0.4.0 adds fields to `Epidemic`, which changes the manifest of cells that hold one. Their draws stay the same.
 
 ## When Rust would be worth it
 

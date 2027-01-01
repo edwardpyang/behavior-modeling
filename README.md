@@ -220,6 +220,35 @@ growth by day of report: true 1.11, recorded 1.11
 growth by day of symptoms: true 1.11, recorded 0.99
 ```
 
+Contacts can change from day to day, people can differ in protection, and some can catch it elsewhere. So an `Epidemic` can compare what might be done:
+
+```python
+from dataclasses import replace
+
+pause, half_immune, abroad = np.ones(250), np.zeros(1000), np.zeros(250)
+pause[21:49] = 0.5  # half the contacts in weeks four to seven
+half_immune[::2] = 1
+abroad[::7] = 2  # two people a week catch it elsewhere
+choices = {
+    "nothing": epidemic,
+    "fewer contacts for four weeks": replace(epidemic, contacts=pause),
+    "half are immune": replace(epidemic, protection=half_immune),
+    "half are immune, and some bring it in": replace(epidemic, protection=half_immune, arrivals=abroad),
+}
+for name, choice in choices.items():
+    share = [(choice.draw(np.random.default_rng(number)).infected >= 0).mean() for number in range(200)]
+    print(f"{name}: {np.mean(share):.0%} infected on average")
+```
+
+```text
+nothing: 61% infected on average
+fewer contacts for four weeks: 40% infected on average
+half are immune: 1% infected on average
+half are immune, and some bring it in: 12% infected on average
+```
+
+These inputs are made up. Results like these compare choices, and depend on the inputs: run each choice over every input you find plausible before you rank them.
+
 Growth and infections per case are exact, so estimates can be scored against them. An outbreak among 8 million people in 8 groups with 5 levels of activity took 7 seconds. For so many people, give `present` as `np.broadcast_to(True, (days, people))`, which takes almost no memory. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
 
 ## Two engines
@@ -283,7 +312,7 @@ The next three studies use made-up data.
 
 - Events in a stratum depend on group, zone and habit only. There is no movement or adaptive behavior yet.
 - A `Network` has contacts once a day at most, without order or duration. Its cost grows with the square of the number of people.
-- An `Epidemic` has no overlapping circles of contacts, no infections without symptoms, and no changes over time. It needs everyone present every day.
+- An `Epidemic` has no overlapping circles of contacts, and no infections without symptoms. Contacts can change for everyone at once, and not for some. Protection does not fade. It needs everyone present every day.
 - An `Outbreak` has no immunity, and does not use networks. It says how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.
