@@ -1,5 +1,6 @@
 """Simulate a known world, observe it imperfectly, and check what your statistics recover."""
 
+from socialsim.campaign import Campaign, CampaignDraw, ExposureTable, Trend, exposure_table, fit_trend, repeated_response, share_reached
 from socialsim.case_reports import Dated, EpidemicCell, Reports
 from socialsim.engine import AgentEngine, AggregateEngine, Draw, Engine
 from socialsim.epidemic import Course, Epidemic, EpidemicDraw, days_to_reach
@@ -124,4 +125,12 @@ __all__ = [
     "SparseNetwork",
     "run_outbreaks",
     "share_infected",
+    "Campaign",
+    "CampaignDraw",
+    "ExposureTable",
+    "Trend",
+    "exposure_table",
+    "fit_trend",
+    "repeated_response",
+    "share_reached",
 ]

@@ -248,6 +248,35 @@ half are immune, and some bring it in: 11% infected on average
 
 These inputs are made up. Results like these compare choices, and depend on the inputs: run each choice over every input you find plausible before you rank them.
 
+### Something people pass on
+
+An infection needs one contact. People may need several before they pass on a post or an offer, or tire of it. A `Campaign` takes a chance for each exposure, and `fit_trend` estimates from records how that chance changes: 0 if every exposure works alike, above 0 if people need several, below 0 if they lose interest.
+
+```python
+from socialsim import *
+import numpy as np
+
+people = SparseNetwork(("all",), np.zeros(5000, int), np.ones((28, 5000), bool), np.array([[4 / 5000]]), persistence=0.5)
+several = Campaign(people, repeated_response(first=0.03, trend=0.8), starters=20)
+choices = {
+    "20 people start it": several,
+    "60 people start it": replace(several, starters=60),
+    "20 people, and an ad every day for 1 in 20": replace(several, ads=np.full(28, 0.05)),
+}
+for name, shares in run_outbreaks(choices, share_reached, repetitions=100).items():
+    print(f"{name}: {shares.mean():.0%} reached on average, from {np.quantile(shares, 0.05):.0%} to {np.quantile(shares, 0.95):.0%}")
+
+trend = fit_trend(exposure_table(several.draw(np.random.default_rng(1))))
+print(f"trend {trend.trend:.2f}, give or take {1.96 * trend.se:.2f}")
+```
+
+```text
+20 people start it: 63% reached on average, from 42% to 82%
+60 people start it: 99% reached on average, from 99% to 100%
+20 people, and an ad every day for 1 in 20: 100% reached on average, from 100% to 100%
+trend 0.80, give or take 0.06
+```
+
 Growth and infections per case are exact, so estimates can be scored against them. An outbreak among 8 million people in 8 groups with 5 levels of activity took 7 seconds. For so many people, give `present` as `np.broadcast_to(True, (days, people))`, which takes almost no memory. The last lines are for unlimited records, read when 40 cases have been reported: counted by day of symptoms, cases that are growing 11% a day seem to be falling.
 
 ## Two engines
@@ -307,11 +336,16 @@ The next three studies use made-up data.
 
 [research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the recorded odds ratio is the same in all three. Comparing patients of the same doctor exposes the third. The first two look nearly the same, and exactly the same if the share of referrals entered varies between doctors in a certain way. Then no amount of data separates them, but checking a few dozen charts could.
 
+### Do people need several nudges before they share something?
+
+[research/sharing](research/sharing/README.md) asks what records of a campaign could say about that. The amount of data is not the problem: with one campaign that 300 people take up, the fit found that people "need several" or "lose interest" in 98% of repetitions or more when it was true. Differences between people are. When active people were also more willing, the usual fit was sure that people need several nudges although one was enough. Comparing people of similar activity repaired that. When willingness varied for no visible reason, the fit said that people lose interest, and nothing repaired it.
+
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There is no movement or adaptive behavior yet.
 - A `Network` has contacts once a day at most, without order or duration. Its cost grows with the square of the number of people. For thousands of people who each meet few, use a `SparseNetwork`: the same settings and distribution, and a cost that grows with the contacts.
 - An `Epidemic` has no overlapping circles of contacts, and no infections without symptoms. Contacts can change for everyone at once, and not for some. Protection does not fade. It needs everyone present every day.
+- A `Campaign` counts every contact with someone who shows it, also with the same person again. Nobody gives it up, and the response does not change over time.
 - An `Outbreak` has no immunity, and does not use networks. It says how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
 - A simulation shows what could produce a pattern. It cannot show what did.

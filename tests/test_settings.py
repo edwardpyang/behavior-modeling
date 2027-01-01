@@ -10,6 +10,7 @@ import pytest
 
 from socialsim import (
     ActorLabelError,
+    Campaign,
     Course,
     Dates,
     Epidemic,
@@ -57,6 +58,7 @@ def make(**given):
         "sparse network": SparseNetwork(("a", "b"), given["group"], given["present"], given["table"], activity=given["people"]),
         "network cell": NetworkCell(network, np.broadcast_to(given["people"], (3, PEOPLE)), Pipeline((reporting,))),
         "epidemic": Epidemic(network, course, given["first"], contacts=given["days"], protection=given["people"], arrivals=given["days"]),
+        "campaign": Campaign(network, given["pair"], given["first"], willingness=given["people"], ads=given["days"]),
         "reporting": reporting,
         "reporting in lists": Reporting([[given["pair"]], (given["pair"],)]),
         "cell with lists": NetworkCell(network, np.ones((3, PEOPLE)), Pipeline((Reporting([given["pair"], given["pair"]]),))),
