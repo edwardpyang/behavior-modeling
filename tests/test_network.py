@@ -28,17 +28,19 @@ def met(network, number, seed=1):
     return found
 
 
-def expected_by_hand(network):
+def expected_by_hand(network, visibility=None):
     """Add up every pair that could meet, one at a time, without the library's own formula."""
     table = np.zeros((len(network.present), len(network.groups), len(network.groups)))
     weights = np.ones(network.group.size) if network.activity is None else network.activity
+    seen = np.ones(network.present.shape) if visibility is None else visibility
     for day, here in enumerate(network.present):
         for left, right in combinations(np.flatnonzero(here), 2):
             one, other = network.group[left], network.group[right]
             base = network.probability[one, other]
-            odds = base / (1 - base) * weights[left] * weights[right]
-            table[day, one, other] += odds / (1 + odds) / 2
-            table[day, other, one] += odds / (1 + odds) / 2
+            odds = base / (1 - base) * weights[left] * weights[right] if base < 1 else np.inf
+            contacts = (odds / (1 + odds) if base < 1 else 1) * seen[day, left] * seen[day, right]
+            table[day, one, other] += contacts / 2
+            table[day, other, one] += contacts / 2
     return table
 
 
@@ -60,6 +62,52 @@ def test_expected_contacts_match_every_pair_added_up(weights):
     here = np.random.default_rng(2).random((8, 60)) < 0.7
     network = replace(CROWD, present=here, activity=weights)
     assert network.expected() == pytest.approx(expected_by_hand(network))
+
+
+ACTIVITY = {
+    "nobody differs": None,
+    "all alike, and not one": np.full(50, 3.0),
+    "four levels": np.array([0.01, 0.5, 1, 30])[np.random.default_rng(11).integers(0, 4, 50)],
+    "all differ": np.random.default_rng(12).gamma(0.5, 2, 50),
+}
+
+
+@pytest.mark.parametrize("name", ACTIVITY)
+@pytest.mark.parametrize("seen", ["everyone", "some"])
+@pytest.mark.parametrize("block", [1, 200, 2**18])
+def test_expected_contacts_by_kind_of_people_match_every_pair_added_up(monkeypatch, name, seen, block):
+    """Groups of 1 to 24 people and one of nobody, in mixed order. Some never meet and some always do."""
+    generator = np.random.default_rng(13)
+    group = generator.permutation(np.repeat([0, 2, 3, 4], [24, 15, 1, 10]))
+    chance = np.array([[0.3, 0.5, 0.1, 0.2, 0], [0.5] * 5, [0.1, 0.5, 1, 0.7, 0.05], [0.2, 0.5, 0.7, 0.4, 1], [0, 0.5, 0.05, 1, 0]])
+    here = generator.random((5, 50)) < 0.7
+    here[3] = False
+    here[4] = True
+    # Rounded, so that some people are certain to be seen and some are never seen.
+    visibility = None if seen == "everyone" else generator.random((5, 50)).round(1)
+    network = Network(("a", "b", "c", "d", "e"), group, here, chance, activity=ACTIVITY[name])
+    monkeypatch.setattr("socialsim.network.BLOCK_PAIRS", block)
+    found, by_hand = network.expected(visibility), expected_by_hand(network, visibility)
+    np.testing.assert_allclose(found, by_hand, rtol=1e-12, atol=0)
+    assert np.array_equal(found, found.swapaxes(1, 2))
+    assert found[:3].sum() > 40
+
+
+def test_very_uneven_visibility_keeps_every_digit():
+    """Half of the squared total minus the squares would keep 7 digits on the first day here, and none on the last."""
+    crowd = Network(("a",), np.zeros(4, int), np.ones((4, 4), bool), np.array([[1.0]]))
+    visibility = np.array([[1, 1e-9, 1e-17, 0], [1e-9, 1e-17, 1, 1], [0.1, 0, 0, 0], [0.1, 1e-200, 0, 0]])
+    found = crowd.expected(visibility)[:, 0, 0]
+    np.testing.assert_allclose(found, expected_by_hand(crowd, visibility)[:, 0, 0], rtol=1e-12, atol=0)
+    assert found[2] == 0  # Only one of them can be seen, and nobody meets themselves.
+
+
+def test_nobody_is_expected_to_meet_themselves():
+    generator = np.random.default_rng(14)
+    here = np.eye(30, dtype=bool)  # One person is there each day.
+    for weights in (None, np.repeat([0.5, 2], 15), generator.gamma(0.5, 2, 30)):
+        network = Network(("a", "b"), np.arange(30) % 2, here, np.array([[0.9, 1], [1, 0.3]]), activity=weights)
+        assert not network.expected(generator.random((30, 30))).any()
 
 
 def test_expected_contacts_match_the_number_of_pairs():

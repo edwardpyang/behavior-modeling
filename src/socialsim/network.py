@@ -8,7 +8,7 @@ from scipy.special import expit, logit
 
 from socialsim.arrays import Array, Generator
 
-BLOCK_PAIRS = 2**18  # Pairs of people worked on at once. It limits memory and never changes a result.
+BLOCK_PAIRS = 2**18  # Pairs of people worked on at once. It limits memory and never changes who meets.
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,22 @@ def _own_copy(values: Array) -> Array:
     return once if once.shape == values.shape else np.broadcast_to(once, values.shape)
 
 
+def _sums_by_kind(weight: Array, first: Array) -> tuple[Array, Array]:
+    """Return the total weight of each kind, and the sum of products over each two people in it, both [D, K].
+
+    People, [D, N], are sorted by kind, and ``first`` says where each kind begins. Half of the squared total minus the
+    squares would give the products too, but it can lose every digit when one weight is far above the others. Here
+    nothing is subtracted, so nothing is lost and no result can be negative.
+    """
+    total, pairs = weight[:, first], np.zeros((len(weight), first.size))
+    last = np.append(first[1:], weight.shape[1])
+    for place in np.flatnonzero(last - first > 1):
+        before = weight[:, first[place] : last[place]].cumsum(1)
+        total[:, place] = before[:, -1]
+        pairs[:, place] = (before[:, :-1] * weight[:, first[place] + 1 : last[place]]).sum(1)
+    return total, pairs
+
+
 @dataclass(frozen=True)
 class Network:
     """People who meet in pairs, at most once a day.
@@ -132,26 +148,55 @@ class Network:
 
     def chance(self, left: Array, right: Array) -> Array:
         """Return the chance of a fresh contact on a day when both are there, for people ``left`` and ``right``."""
-        chance: Array = self.probability[self.group[left], self.group[right]]
-        if self.activity is not None and np.any(self.activity != 1):
-            effort = np.log(self.activity)
-            # Chances of 0 and 1 stay exactly that.
-            chance = expit(logit(chance) + effort[left] + effort[right])
+        groups = self.group[left], self.group[right]
+        if self.activity is None or np.all(self.activity == 1):
+            chance: Array = self.probability[groups]
+            return chance
+        # The same numbers either way. Which is faster depends on whether there are more pairs of groups or of people.
+        few_groups = self.probability.size < np.broadcast(left, right).size
+        odds = logit(self.probability)[groups] if few_groups else logit(self.probability[groups])
+        effort = np.log(self.activity)
+        chance = expit(odds + effort[left] + effort[right])  # Chances of 0 and 1 stay exactly that.
         return chance
 
     def expected(self, visibility: Array | None = None) -> Array:
         """Return expected contacts by day and pair of groups, [D, G, G], split between the two orientations.
 
         With ``visibility``, [D, N], count only contacts whose two people are both seen, each with their own chance.
+
+        People of the same group and activity are added up first. So time grows with the square of the number of
+        different people, and is longest if everyone differs.
         """
-        weight = self.present if visibility is None else self.present * visibility
-        size = len(self.groups)
-        counts = np.zeros((len(weight), size**2))
-        for _, left, right, chance in self._pairs(BLOCK_PAIRS):
-            place = self.group[left] * size + self.group[right]
-            for day, seen in enumerate(weight):
-                counts[day] += np.bincount(place, chance * seen[left] * seen[right], size**2)
-        return _both_ways(counts.reshape(-1, size, size))
+        weight = (self.present if visibility is None else self.present * visibility).astype(float)
+        order, first = self._kinds()
+        total, pairs = _sums_by_kind(weight[:, order], first)
+        one, size = order[first], len(self.groups)
+        group = self.group[one]
+        bounds = np.searchsorted(group, np.arange(size + 1))  # Kinds are sorted by group, so each group is one slice.
+        counts = np.zeros((len(weight), size, size))
+        rows = max(1, BLOCK_PAIRS // one.size)
+        for start in range(0, one.size, rows):
+            stop = min(start + rows, one.size)
+            chance = self.chance(one[start:stop, None], one[start:])
+            itself = pairs[:, start:stop] * chance.diagonal()
+            chance[:, : stop - start] = np.triu(chance[:, : stop - start], 1)  # Two different kinds, each pair once.
+            near, place = np.unique(group[start:stop], return_index=True)
+            counts[:, near, near] += np.add.reduceat(itself, place, axis=1)
+            for other in range(near[0], size):
+                columns = slice(max(bounds[other], start), bounds[other + 1])
+                if columns.start < columns.stop:
+                    # Not a matrix product, because its last digits can depend on the number of threads.
+                    met = np.einsum("kl,dl->dk", chance[:, columns.start - start : columns.stop - start], total[:, columns])
+                    counts[:, near, other] += np.add.reduceat(met * total[:, start:stop], place, axis=1)
+        return _both_ways(counts)
+
+    def _kinds(self) -> tuple[Array, Array]:
+        """Sort people by group and activity, [N], and return where each kind of equal people begins, [K]."""
+        activity = np.ones(self.group.size) if self.activity is None else self.activity
+        order = np.lexsort((activity, self.group))
+        new = np.ones(order.size, bool)
+        new[1:] = (self.group[order[1:]] != self.group[order[:-1]]) | (activity[order[1:]] != activity[order[:-1]])
+        return order, np.flatnonzero(new)
 
     def draw(self, generator: Generator, block: int = BLOCK_PAIRS) -> DailyEdges:
         """Draw every contact.
