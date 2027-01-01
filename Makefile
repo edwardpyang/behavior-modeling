@@ -1,4 +1,4 @@
-.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave clean
+.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave study-hong-kong clean
 
 # Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
 # rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
@@ -68,6 +68,10 @@ study-spread:
 # A second.
 study-exit-wave:
 	uv run python research/exit_wave/exit_wave.py
+
+# Ten seconds. SURVEY holds the tables of research/hong_kong/export.py, outside this repository.
+study-hong-kong:
+	uv run python research/hong_kong/hong_kong.py $(SURVEY)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

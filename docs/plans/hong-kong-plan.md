@@ -1,6 +1,8 @@
 # Hong Kong 2022: contacts that change, immunity, and a test of the model
 
-**Status:** 📋 Not started (2026-12-31).
+**Status:** ⏳ Partially implemented (2026-12-31), and stopped after milestone 1 by its own rule. The test cannot tell the versions apart, see [the report](../../research/hong_kong/README.md). Milestones 2 to 4 would still be useful to simulate rules that change, and need a reason of their own.
+
+_Original status: 📋 Not started (2026-12-31)._
 
 ## Goal
 
@@ -65,6 +67,15 @@ Not the library: one equation for new infections each day, with early growth of 
 - **The decline after the peak is too slow in every row.** This may be how long tests stay positive, or behavior, or the model.
 
 **This comparison is no longer blind.** These numbers were seen before the plan was written. So a match in the full study is weak evidence. The rules below are fixed now to keep it from becoming weaker.
+
+## What milestone 1 found
+
+- **All four versions pass.** With every input drawn from its range, people who are uneven and change their contacts as reported give 19% to 51% infected. People who are all alike and change nothing give 46% to 79%. Seen: 41% to 59%.
+- **The ranges above were too narrow.** Cases grew by 0.14, 0.19 or 0.22 a day, depending on the days used. Early growth alone causes about a third of the width.
+- **The good match above was luck.** It came from one set of inputs.
+- **Better data would not rescue it.** With growth and the time between infections known exactly, the two extremes still both touch what was seen.
+- The rules reject the wrong one of the two extremes in 66% to 73% of tries, and versions that differ in one thing in 3% to 40%.
+- **14 deliberate mistakes were made one at a time.** The tests caught 13. One mixed up which version is true, and a test was added for it.
 
 ## Rules for the test
 
@@ -134,13 +145,13 @@ An outbreak is drawn by letting attempts come to each pair at the rate of its ha
 
 Each milestone ends with `make check` and an update of the status above.
 
-|     | Milestone                 | Done when                                                                                                                                                                              |
-| --- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Inputs                    | Every figure above is checked against its original. Periods, unevenness and growth are worked out by a script that reads the public data from outside the repository. Ranges are fixed |
-| 2   | Contacts that change      | Draws match a loop over every contact, with persistence and isolation. Without the factor, draws are identical bit for bit                                                             |
-| 3   | Protection                | The same, alone and together with the factor, and with persistence                                                                                                                     |
-| 4   | Early growth and the docs | `early(day)` matches closed forms and simulated growth. What `recorded` refuses is tested                                                                                              |
-| 5   | The test                  | All four versions are run under the rules, and the report opens with what failed                                                                                                       |
+|      | Milestone                 | Done when                                                                                                                                                                              |
+| ---- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 ✅ | Inputs                    | Every figure above is checked against its original. Periods, unevenness and growth are worked out by a script that reads the public data from outside the repository. Ranges are fixed |
+| 2    | Contacts that change      | Draws match a loop over every contact, with persistence and isolation. Without the factor, draws are identical bit for bit                                                             |
+| 3    | Protection                | The same, alone and together with the factor, and with persistence                                                                                                                     |
+| 4    | Early growth and the docs | `early(day)` matches closed forms and simulated growth. What `recorded` refuses is tested                                                                                              |
+| 5    | The test                  | All four versions are run under the rules, and the report opens with what failed                                                                                                       |
 
 **Stop after milestone 1** if the ranges of the inputs are so wide that every version passes. Use the small equation above to find out, before changing the library.
 
