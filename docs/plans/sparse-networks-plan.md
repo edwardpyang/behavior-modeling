@@ -1,6 +1,8 @@
 # Sparse generation of daily social contacts
 
-**Status:** 📋 Not started (2026-12-31). Revised after a review that replaced the sampling method. Milestone 1 is worth building now. The others wait for a study that needs them, see "When to build".
+**Status:** ⏳ Partially implemented (2026-12-31). Milestone 1, expected counts, is built. Milestones 2 to 4 are not started and wait for a study that needs them, see "When to build".
+
+_Earlier status: 📋 Not started (2026-12-31). Revised after a review that replaced the sampling method. Milestone 1 is worth building now. The others wait for a study that needs them, see "When to build"._
 
 _Original status: 📋 Not started (2026-12-31). Follows [PR #3](https://github.com/edwardpyang/behavior-modeling/pull/3), reviewed at [26b6498](https://github.com/edwardpyang/behavior-modeling/tree/26b649871eac5b6cf92eb9a41e7ee79d3f654982)._
 
@@ -18,7 +20,7 @@ Draw the contacts of a `Network` in time that grows with the number of contacts 
 
 ### When to build
 
-No study needs this yet. The studies of made-up networks are small, and the largest network in the [speed study](../../research/contact_networks/README.md) has 2,000 people. Build milestones 2 to 4 when a study needs about 10,000 people, or many repetitions of a few thousand. Milestone 1 speeds up the code there is, and stands alone.
+No study needs this yet. The studies of made-up networks are small, and the largest network in the [speed study](../../research/contact_networks/README.md) has 2,000 people. Build milestones 2 to 4 when a study needs about 10,000 people, or many repetitions of a few thousand. Milestone 1 sped up the code there is, and stands alone.
 
 ### What a prototype measured
 
@@ -42,10 +44,10 @@ An `Experiment` with 2,000 people, 11 contacts, 10 repetitions, two workers and 
 ## Architecture
 
 ```text
-src/socialsim/network.py                       MOD  expected counts by class (milestone 1)
+src/socialsim/network.py                       MOD  expected counts by class (milestone 1, done)
 src/socialsim/sparse_network.py                NEW  SparseNetwork and its sampler
 src/socialsim/__init__.py                      MOD  export, if released
-tests/test_network.py                          MOD  expected counts against listed pairs
+tests/test_network.py                          MOD  expected counts against listed pairs (done)
 tests/test_sparse_network.py                   NEW  distribution, replay and limits
 tests/test_network_observation.py              MOD  add sparse cases
 research/contact_networks/speed.py             MOD  time SparseNetwork beside the other models
@@ -87,7 +89,7 @@ People of the same group and activity form a class. For day d, let S be the sum 
 
 Always do this, for any number of classes. With K classes it takes D × K² steps. If everyone differs, K is N and the work is that of listing pairs, but as matrix products over all days at once. Work through the classes in blocks, so that no K × K table is held.
 
-The first version of this plan listed pairs whenever K² was above N + G². That chose the slow path too early:
+The first version of this plan listed pairs whenever K² was above N + G². That chose the slow path too early. Times of the prototype:
 
 |  People | Activity         |        K² | Listing pairs | Classes |
 | ------: | ---------------- | --------: | ------------: | ------: |
@@ -97,7 +99,42 @@ The first version of this plan listed pairs whenever K² was above N + G². That
 |  10,000 | Everyone differs | 100 × 10⁶ |         8.8 s |   2.7 s |
 | 100,000 | Equal            |        64 |       not run |  0.07 s |
 
-The results agreed to 13 digits. They will not be identical in the last digits, so milestone 1 must show which saved results change, and by how much. If everyone differs, 100,000 people remain too many.
+The results agreed to 13 digits. If everyone differs, 100,000 people remain too many.
+
+#### ✅ Milestone 1, built on 2026-12-31
+
+`Network.expected` works as above, for every network. Three details differ from the formula or the prototype:
+
+- **Nothing is subtracted.** S² − Q keeps only 7 digits for two people with visibilities of 1 and 10⁻⁹, and none for 1 and 10⁻¹⁷. Products within a class are added up with a running total instead. Results cannot be negative, and are exactly 0 where nobody can meet.
+- **No matrix products.** Their last digits can depend on the number of threads. `np.einsum` is about three times as slow for that step and does not use threads.
+- **Each pair of classes is computed once**, in blocks of 2¹⁸ pairs. `Network.chance` also takes logs by pair of groups if there are fewer of those than pairs of people. Its results are the same to the last bit.
+
+Measured as the prototype was, with 28 days. Each time is a median, or a single run for listed pairs with 10,000 people. Memory is the peak of the process, of which about 100 MiB is Python and its packages.
+
+|  People | Activity         | Listing pairs |  Classes | Memory before |   After |
+| ------: | ---------------- | ------------: | -------: | ------------: | ------: |
+|      12 | Everyone differs |       0.09 ms |  0.14 ms |       100 MiB | 101 MiB |
+|      80 | Everyone differs |       0.34 ms |  0.24 ms |       101 MiB | 101 MiB |
+|     400 | Equal            |         12 ms |   0.2 ms |       105 MiB | 101 MiB |
+|     400 | Everyone differs |         13 ms |     3 ms |       104 MiB | 104 MiB |
+|   2,000 | Equal            |        0.31 s | 0.0005 s |       121 MiB | 102 MiB |
+|   2,000 | 10 levels        |        0.34 s |  0.001 s |       119 MiB | 101 MiB |
+|   2,000 | Everyone differs |        0.34 s |   0.04 s |       119 MiB | 110 MiB |
+|  10,000 | Equal            |         7.9 s |  0.002 s |       119 MiB | 106 MiB |
+|  10,000 | 20 levels        |         8.9 s |  0.004 s |       120 MiB | 105 MiB |
+|  10,000 | Everyone differs |         8.9 s |    0.9 s |       120 MiB | 118 MiB |
+| 100,000 | Equal            |       not run |   0.02 s |       not run | 155 MiB |
+
+The rows with 12 and 80 people are for 28 and 14 days, and the 12 people are seen with chances between 0 and 1. **Very small cases got slower, by less than 0.1 ms a call:** a dozen people, or 80 who all differ on a single day, which take 0.17 ms and not 0.12 ms. `match_totals` in the contact study does this 62 times for each set of new people, so that one condition takes 11.7 ms a repetition and not 10.1. `comparisons.py` as a whole took about 4% more processor time.
+
+**What changed in saved results.** Everything was run before and after with the same seeds.
+
+- The six studies of death certificates, crash records, referrals, repeat people, COVID contacts and superspreading: nothing, in 25 repetitions of every cell.
+- The contact study: every printed table is identical at full size. In 400 repetitions every estimate is identical to the last bit, and so are all networks that were drawn. Expected counts moved by at most 2 × 10⁻¹⁴ of their value, and true shares by 5 × 10⁻¹⁵.
+- Comparisons in `match_totals` can flip only in the last steps of its search. Matched chances moved by at most 4 × 10⁻¹⁵, and no contact drawn from them changed. In the forecasts only the score of the true chances moved, by at most 5 × 10⁻¹⁵.
+- **Checksums in manifests change for cells whose settings are computed from expected counts:** networks with matched totals, and the independent and habitual events that are given a network's expected contacts. Manifests of all other networks are the same.
+
+Expected counts are the same for 1, 2 and 4 threads and for one or two workers on the machine above. Between machines or versions of NumPy the last digits can differ, as they could before.
 
 ### 2. New contacts on a day
 
@@ -144,12 +181,12 @@ Take exactly 16 bytes from the generator, always, even if no contact is possible
 
 Each milestone ends with `make check` and an update of the status above.
 
-|     | Milestone            | Done when                                                                                                                                                                      |
-| --- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Expected counts      | They match listed pairs for equal, repeated and distinct activity, absences and visibility. Draws do not change. Every saved result that changes is listed with its difference |
-| 2   | Drawing one day      | Chances and independence are right for equal and uneven activity, for q of 0, near 1 and 1, and for groups with nobody or one person                                           |
-| 3   | Days, runs and cells | Every history has the right chance. Replay and worker checks pass. Recording never changes who meets                                                                           |
-| 4   | Measure and decide   | The criteria below are met, or the reason for stopping is written down                                                                                                         |
+|      | Milestone            | Done when                                                                                                                                                                      |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 ✅ | Expected counts      | They match listed pairs for equal, repeated and distinct activity, absences and visibility. Draws do not change. Every saved result that changes is listed with its difference |
+| 2    | Drawing one day      | Chances and independence are right for equal and uneven activity, for q of 0, near 1 and 1, and for groups with nobody or one person                                           |
+| 3    | Days, runs and cells | Every history has the right chance. Replay and worker checks pass. Recording never changes who meets                                                                           |
+| 4    | Measure and decide   | The criteria below are met, or the reason for stopping is written down                                                                                                         |
 
 ### Whether to release it
 
@@ -189,8 +226,8 @@ Then make deliberate mistakes: leave out the chance to keep a proposal, do not h
 | A few very active people cause many proposals that are thrown away      | Listing the pairs of those groups limits it. Report the share of proposals kept: it was above 90% in the prototype's Gamma case |
 | Activity so large that a product overflows, or so small that x is 0     | An infinite mean leads to listing. Treat x of 0 as no contact. Test both                                                        |
 | A person with a tiny weight disappears in a running total               | The error is about 1e-16 of the group's activity. State it                                                                      |
-| Expected counts change in the last digits                               | Compare every saved study in milestone 1. Compute them once in the main process, as now, so that workers cannot differ          |
-| Everyone has a different activity, and people are many                  | Expected counts are still quadratic: about 3 s for 10,000 people. Report it, and never replace them with an approximation       |
+| Expected counts change in the last digits                               | Every saved study was compared in milestone 1. `match_totals` also computes them in workers, so they must not depend on threads |
+| Everyone has a different activity, and people are many                  | Expected counts are still quadratic: about 1 s for 10,000 people. Report it, and never replace them with an approximation       |
 | Someone compares cells with different chances and trusts shared numbers | Say in the docstring that this needs `Network` or more repetitions                                                              |
 | It is built and nobody needs it                                         | See "When to build"                                                                                                             |
 
