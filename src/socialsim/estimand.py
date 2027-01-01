@@ -6,7 +6,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from socialsim.arrays import Array
+from socialsim.arrays import Array, Settings
 from socialsim.estimate import Estimator, Scale, mantel_haenszel, mantel_haenszel_ratio
 from socialsim.world import Groups
 
@@ -89,7 +89,7 @@ def _merge_strata(counts: Array, labels: Array) -> Array:
 
 
 @dataclass(frozen=True)
-class OddsRatio:
+class OddsRatio(Settings):
     """Within-stratum odds that the actor is ``actor``, for ``target`` against other targets.
 
     ``versus``: target groups to compare with. Default: all others.

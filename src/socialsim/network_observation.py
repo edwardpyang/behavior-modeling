@@ -5,7 +5,7 @@ from functools import cached_property
 
 import numpy as np
 
-from socialsim.arrays import Array, Generator
+from socialsim.arrays import Array, Generator, Settings, own
 from socialsim.network import DailyEdges, Network, check_seen, count_by_group, edge_codes
 from socialsim.observe import Pipeline, check_strata
 from socialsim.world import Groups
@@ -38,7 +38,7 @@ class NetworkDraw:
 
 
 @dataclass(frozen=True)
-class NetworkCell:
+class NetworkCell(Settings):
     """One condition for an experiment: a network, and how it is recorded.
 
     ``visibility``: chance that each person is seen on each day when present, [D, N]. It is drawn once per person and
@@ -56,7 +56,7 @@ class NetworkCell:
 
     def __post_init__(self) -> None:
         """Refuse impossible values, and pipelines that a contact without a direction cannot go through."""
-        visibility = np.array(self.visibility, float)
+        visibility = own(self.visibility, float)
         if visibility.shape != self.network.present.shape or not np.all((visibility >= 0) & (visibility <= 1)):
             raise ValueError("visibility must lie in [0, 1] for each day and person, [D, N]")
         object.__setattr__(self, "visibility", visibility)

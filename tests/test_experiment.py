@@ -1,4 +1,6 @@
+import hashlib
 import json
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -20,6 +22,7 @@ from socialsim import (
     conditional_logit,
     mantel_haenszel,
 )
+from socialsim.manifest import describe
 
 
 def make(world, cells=("a", "b"), seed=9):
@@ -132,3 +135,28 @@ def test_a_measure_without_a_test_is_not_a_failure(world):
         assert np.isnan(row.rejection)
         assert (row.failed, row.no_error, row.no_p) == (0, 0, 0)
         assert line.endswith("  0")
+
+
+@pytest.mark.parametrize(
+    "array",
+    [
+        np.random.default_rng(1).random((300, 500)),
+        np.random.default_rng(1).random((300, 500)).T,
+        np.random.default_rng(1).random((300, 500))[::-2, ::3],
+        np.broadcast_to(np.random.default_rng(1).random((1, 500)) < 0.5, (300, 500)),
+        np.broadcast_to(np.arange(300)[:, None, None], (300, 7, 50)),
+        np.array(["a", "longer"] * 50),
+    ],
+    ids=["rows first", "columns first", "parts", "repeated", "repeated twice", "text"],
+)
+def test_a_checksum_is_that_of_the_written_out_array(array):
+    assert describe(array)["sha256"] == hashlib.sha256(array.tobytes()).hexdigest()
+
+
+def test_a_checksum_does_not_write_out_repeated_values():
+    attendance = np.broadcast_to(np.ones((1, 100_000), bool), (200, 100_000))
+    tracemalloc.start()
+    describe(attendance)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 1e6

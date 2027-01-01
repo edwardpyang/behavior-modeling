@@ -1,16 +1,18 @@
 """Draw contacts in time that grows with the number of contacts, and not with the number of pairs."""
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
+from scipy.special import logit
 
 from socialsim import rng
 from socialsim.arrays import Array, Generator
-from socialsim.network import BLOCK_PAIRS, DailyEdges, Network
+from socialsim.network import BLOCK_PAIRS, DailyEdges, Network, blocks, check_block
 
 KEY_BYTES = 16  # Taken from the caller's generator for every draw, whatever the network, so that what follows stays the same.
 LARGEST = np.iinfo(np.int64).max
-MOST_PROPOSALS = 1.0  # For each pair, on average. Two groups that need more have their pairs listed. It never changes the distribution.
+MOST_PROPOSALS = 1.0  # For a pair, on average. Pairs that need more are listed. It never changes the distribution.
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,7 @@ class SparseNetwork(Network):
       with ``common_random_numbers`` takes more repetitions. If only recording differs, every contact is still shared.
     """
 
-    sampler: str = field(default="proposals 1", init=False)  # Only for the manifest.
+    sampler: str = field(default="proposals 2", init=False)  # Only for the manifest.
 
     def __post_init__(self) -> None:
         """Refuse impossible values, and more people than contacts can be numbered for."""
@@ -37,6 +39,7 @@ class SparseNetwork(Network):
 
         ``block`` limits how many pairs are listed at once where pairs must be listed. It does not change the result.
         """
+        check_block(block)
         days, people = self.present.shape
         found = _draw(self, int.from_bytes(generator.bytes(KEY_BYTES), "little"), block)
         left, right = np.divmod(np.concatenate(found), people)
@@ -90,77 +93,98 @@ def _among(values: Array, known: Array) -> Array:
     return found
 
 
+class _Partners(NamedTuple):
+    """The people of one group, as partners of everyone in the same and later groups. People go by place: in order of group and activity.
+
+    ``first``: where the group starts.
+    ``before``: logarithm of the total activity in the group, from its least active person up to each one.
+    ``who``, ``odds``, ``end``, ``mean``: people for whom partners are proposed, the logarithm of their own part of the odds,
+    the place where their partners with low odds end, and the mean number of proposals.
+    ``active``, ``start``, ``count``: people whose partners are listed, the place of the first, and how many there are.
+    """
+
+    first: int
+    before: Array
+    who: Array
+    odds: Array
+    end: Array
+    mean: Array
+    active: Array
+    start: Array
+    count: Array
+
+
 class _FreshContacts:
     """Draws which pairs would meet on a day if everyone were there and nobody had met before.
 
     Let x be the odds that a pair meets, which is the odds of their groups times both activities. If a Poisson number of
     proposals with mean log(1 + x) comes to the pair, the chance of at least one is x / (1 + x), as it should be. Proposals
-    are drawn with mean x instead, because x is a product: their number depends on total activities, and each person is
-    chosen in proportion to activity. Each is then kept with chance log(1 + x) / x, which is never above 1.
+    are drawn with mean x instead, because x is a product: a person gets a number that depends on the total activity of all
+    partners, and each partner is chosen in proportion to activity. Each proposal is then kept with chance log(1 + x) / x.
 
-    Where that would take more proposals than there are pairs, every pair is listed.
+    Pairs with x above ``MOST_PROPOSALS`` are listed and not proposed. They are easy to find, because they are a person's
+    most active partners in each group. A pair with x up to 1 costs x proposals and meets with a chance of at least x / 2, and
+    a listed pair meets with a chance of at least a half. So proposals and listed pairs together are at most twice the
+    expected contacts, however unevenly activity is spread.
     """
 
     def __init__(self, network: Network) -> None:
-        group, count = network.group, len(network.groups)
-        self.network, self.people = network, group.size
-        self.activity = np.ones(self.people) if network.activity is None else network.activity
-        self.order = np.argsort(group, kind="stable")
-        size = np.bincount(group, minlength=count)
-        self.first = np.r_[0, size.cumsum()]  # Where each group begins in ``order``.
-        # The number of each person's group, plus the share of its activity that comes before them. Groups are added up on
-        # their own, because a very active one would take the last digits of the next.
-        self.total, self.start = np.zeros(count), np.repeat(np.arange(count, dtype=float), size)
-        for place in range(count):
-            members = slice(self.first[place], self.first[place + 1])
-            with np.errstate(over="ignore"):
-                running = self.activity[self.order[members]].cumsum()
-            if running.size:
-                self.total[place] = running[-1]
-                if np.isfinite(running[-1]):  # Otherwise its pairs are listed, and nobody is picked from it.
-                    self.start[members][1:] += running[:-1] / running[-1]
-        self.one, self.other = np.triu_indices(count)
-        same, chance = self.one == self.other, network.probability[self.one, self.other]
-        pairs = np.where(same, size[self.one] * (size[self.one] - 1) // 2, size[self.one] * size[self.other])
-        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
-            self.odds = chance / (1 - chance)
-            mean = self.odds * self.total[self.one] * self.total[self.other] * np.where(same, 0.5, 1)
-        mean[(chance == 0) | (pairs == 0)] = 0
-        self.listed = np.flatnonzero(mean > MOST_PROPOSALS * pairs)
-        mean[self.listed] = 0
-        self.mean = mean
+        group, size = network.group, network.group.size
+        effort = np.zeros(size) if network.activity is None else np.log(network.activity)
+        self.network = network
+        self.order = np.lexsort((effort, group))
+        self.effort = effort[self.order]
+        group = group[self.order]
+        with np.errstate(divide="ignore"):
+            most = np.log(MOST_PROPOSALS)
+        odds = logit(network.probability)
+        self.partners = []
+        for there in np.unique(group):
+            first, last = np.searchsorted(group, (there, there + 1))
+            # Everyone here or in a later group. In the same group only less active people are partners, so each pair comes once.
+            who = np.arange(first, size)
+            end = np.minimum(who, last)
+            own = odds[group[who], there] + self.effort[who]
+            # With a chance of 0 and a limit of 0 this is NaN, which comes last. Nobody is then listed, as it should be.
+            with np.errstate(invalid="ignore"):
+                split = first + np.searchsorted(self.effort[first:last], most - own, side="right")
+            split = np.minimum(split, end)
+            # Logarithms, because products and totals of activities can leave the range of numbers.
+            before = np.logaddexp.accumulate(self.effort[first:last])
+            some = np.flatnonzero((split > first) & (own > -np.inf))
+            mean = np.exp(own[some] + before[split[some] - first - 1])
+            rest = np.flatnonzero(split < end)
+            self.partners.append(_Partners(int(first), before, who[some], own[some], split[some], mean, who[rest], split[rest], (end - split)[rest]))
 
     def draw(self, generator: Generator, block: int) -> Array:
         """Return the pairs, as sorted numbers ``left * N + right``."""
-        kind = np.repeat(np.arange(self.mean.size), generator.poisson(self.mean))
-        one, other = self._pick(self.one[kind], generator), self._pick(self.other[kind], generator)
-        odds = self.odds[kind] * self.activity[one] * self.activity[other]
-        kept = (generator.random(kind.size) * odds < np.log1p(odds)) & (one != other)
-        found = [self._number(one[kept], other[kept])]
-        for place in self.listed:
-            found += self._list(int(self.one[place]), int(self.other[place]), generator, block)
+        found = [np.zeros(0, int)]
+        for partners in self.partners:
+            found.append(self._propose(partners, generator))
+            found += self._list(partners, generator, block)
         return np.unique(np.concatenate(found))
 
-    def _pick(self, group: Array, generator: Generator) -> Array:
-        """Draw a person from each of these groups in proportion to activity."""
-        place = np.searchsorted(self.start, group + generator.random(group.size), side="right") - 1
-        # Rounding could lead just outside the group.
-        person: Array = self.order[np.clip(place, self.first[group], self.first[group + 1] - 1)]
-        return person
+    def _propose(self, partners: _Partners, generator: Generator) -> Array:
+        """Draw proposals to the pairs of one group with low odds, and keep some."""
+        row = np.repeat(np.arange(partners.who.size), generator.poisson(partners.mean))
+        # A share of the total activity of the possible partners, which is above 0, and then the person with whom it is reached.
+        total = partners.before[partners.end[row] - partners.first - 1]
+        other = partners.first + np.searchsorted(partners.before, total + np.log1p(-generator.random(row.size)))
+        odds = np.exp(partners.odds[row] + self.effort[other])
+        kept = generator.random(row.size) * odds < np.log1p(odds)
+        return self._number(partners.who[row[kept]], other[kept])
 
-    def _list(self, one: int, other: int, generator: Generator, block: int) -> list[Array]:
-        """Go through every pair of people of two groups. Within a group each pair comes twice, and the second is left out."""
-        here, there = (self.order[self.first[group] : self.first[group + 1]] for group in (one, other))
+    def _list(self, partners: _Partners, generator: Generator, block: int) -> list[Array]:
+        """Go through every pair of one group with high odds."""
         found = []
-        for start in range(0, here.size * there.size, block):
-            row, column = np.divmod(np.arange(start, min(start + block, here.size * there.size)), there.size)
-            left, right = here[row], there[column]
-            meets = generator.random(left.size) < self.network.chance(left, right)
-            if one == other:
-                meets &= left < right
-            found.append(self._number(left[meets], right[meets]))
+        for row, place in blocks(partners.count, block):
+            one, other = partners.active[row], partners.start[row] + place
+            meets = generator.random(row.size) < self.network.chance(self.order[one], self.order[other])
+            found.append(self._number(one[meets], other[meets]))
         return found
 
     def _number(self, one: Array, other: Array) -> Array:
-        number: Array = np.minimum(one, other) * self.people + np.maximum(one, other)
+        """Return the number of the pair of people in two places."""
+        one, other = self.order[one], self.order[other]
+        number: Array = np.minimum(one, other) * self.order.size + np.maximum(one, other)
         return number

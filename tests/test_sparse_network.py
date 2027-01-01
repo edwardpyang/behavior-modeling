@@ -1,3 +1,4 @@
+import tracemalloc
 from dataclasses import replace
 from itertools import product
 
@@ -9,6 +10,7 @@ from socialsim.experiment import Analysis
 from socialsim.manifest import describe
 from socialsim.network import edge_codes
 from socialsim.network_metrics import SameGroupShare
+from socialsim.sparse_network import _FreshContacts
 
 DAYS = 4
 # Five kinds of people, by group, days on which they are there, and activity.
@@ -155,7 +157,7 @@ def test_expected_contacts_are_those_of_a_network_and_its_manifest_is_its_own():
     usual = Network(**same)
     assert np.array_equal(network.expected(), usual.expected())
     described = describe(network)
-    assert described.pop("sampler") == "proposals 1"
+    assert described.pop("sampler") == "proposals 2"
     assert described == describe(usual) | {"type": "SparseNetwork"}
     counts = [len(codes(crowded(), number)) for number in range(60)]
     assert np.mean(counts) == pytest.approx(network.expected().sum(), abs=5 * np.std(counts) / 60**0.5)
@@ -198,3 +200,62 @@ def test_too_many_pairs_to_number_are_refused():
     day = np.zeros(1, bool)
     with pytest.raises(ValueError, match="too many pairs"):
         SparseNetwork(("a",), np.zeros(people, int), np.broadcast_to(day, (10**9, people)), np.zeros((1, 1)))
+
+
+def dominated(people, top=None):
+    """Return a day on which one person has nearly all of the activity, or as much as ``top``. Its mean is 1."""
+    activity = np.full(people, 0.01)
+    activity[people // 2] = people - 0.01 * (people - 1) if top is None else top
+    return SparseNetwork(("a",), np.zeros(people, int), np.ones((1, people), bool), np.array([[0.49]]), activity=activity)
+
+
+UNEVEN = {
+    "one person has nearly everything": dominated(10_000),
+    "one person has far more": dominated(10_000, 1e12),
+    "a few are very active": replace(dominated(600), activity=np.random.default_rng(5).pareto(0.5, 600) + 1e-3),
+    "gamma": replace(dominated(3000), activity=np.random.default_rng(5).gamma(0.1, 10, 3000)),
+    "equal": replace(dominated(600), activity=None),
+    "groups": replace(crowded(), present=np.ones((1, 300), bool)),
+}
+
+
+@pytest.mark.parametrize("name", UNEVEN)
+def test_work_is_at_most_twice_the_contacts(name):
+    """However uneven activity is. Once the first network here took 48 million proposals for 15,000 contacts."""
+    network = UNEVEN[name]
+    expected = network.expected().sum()
+    partners = _FreshContacts(network).partners
+    assert sum(group.mean.sum() + group.count.sum() for group in partners) <= 2 * expected * (1 + 1e-9)
+    counts = [codes(network, number).size for number in range(10)]
+    assert np.mean(counts) == pytest.approx(expected, abs=5 * (expected / 10) ** 0.5)
+
+
+def test_a_dominant_person_takes_little_memory():
+    tracemalloc.start()
+    codes(UNEVEN["one person has nearly everything"])
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 20e6
+
+
+def test_every_pair_of_a_dominant_person_has_the_right_chance():
+    """Pairs are proposed for most people here and listed for one, who has 100,000 times the activity of the least active."""
+    activity = np.array([0.01, 0.01, 0.1, 0.5, 1, 1000])
+    network = SparseNetwork(("a", "b"), np.array([0, 1, 0, 1, 0, 1]), np.ones((3000, 6), bool), np.array([[0.3, 0.2], [0.2, 0.4]]), activity=activity)
+    left, right = np.triu_indices(6, 1)
+    found = np.bincount(codes(network) % 36, minlength=36)[left * 6 + right] / 3000
+    base = network.probability[network.group[left], network.group[right]]
+    odds = base / (1 - base) * activity[left] * activity[right]
+    chance = odds / (1 + odds)
+    assert np.any(odds > 1)
+    assert np.any(odds < 1)
+    assert np.all(np.abs(found - chance) < 5 * (chance * (1 - chance) / 3000) ** 0.5 + 2 / 3000)
+
+
+@pytest.mark.parametrize("kind", [Network, SparseNetwork])
+@pytest.mark.parametrize("block", [0, -1])
+def test_a_block_without_pairs_is_refused(kind, block):
+    """It once left out the contacts of some groups and not of others."""
+    network = kind(("a", "b"), np.repeat([0, 1], 20), np.ones((1, 40), bool), np.array([[1, 0], [0, 0.05]]))
+    with pytest.raises(ValueError, match="block must be at least 1"):
+        network.draw(rng.stream(1, 0, "x"), block=block)

@@ -7,7 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import stats
 
-from socialsim.arrays import Array
+from socialsim.arrays import Array, Settings
 from socialsim.estimand import count_events
 from socialsim.estimate import Scale
 from socialsim.world import Groups
@@ -112,7 +112,7 @@ def _sides(target: str, versus: tuple[str, ...] | None) -> list[list[str]]:
 
 
 @dataclass(frozen=True)
-class Share:
+class Share(Settings):
     """Share of ``target``'s events whose actor is ``actor``, or its ratio to the share among ``versus``.
 
     ``versus``: target groups to divide by, taken together. Default: none, so the share itself.
@@ -161,7 +161,7 @@ class Share:
 
 
 @dataclass(frozen=True)
-class Rate:
+class Rate(Settings):
     """Events for ``target`` per member of a known population, or its ratio to the rate among ``versus``.
 
     ``population``: what to divide by for each target group, such as people, trips or years. Give [S, J] by

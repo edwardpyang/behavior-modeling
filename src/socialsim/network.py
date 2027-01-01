@@ -3,12 +3,11 @@
 from collections.abc import Iterator
 from dataclasses import KW_ONLY, dataclass
 from functools import cached_property
-from typing import Any
 
 import numpy as np
 from scipy.special import expit, logit
 
-from socialsim.arrays import Array, Generator
+from socialsim.arrays import Array, Generator, Settings, own
 
 BLOCK_PAIRS = 2**18  # Pairs of people worked on at once. It limits memory and never changes who meets.
 
@@ -61,6 +60,21 @@ def check_seen(edges: DailyEdges, seen: Array) -> None:
         raise ValueError("someone has a contact on a day when they are absent or not visible")
 
 
+def check_block(block: int) -> None:
+    """Raise unless at least one pair is worked on at once. With fewer, pairs would be left out without a word."""
+    if block < 1:
+        raise ValueError(f"block must be at least 1: got {block}")
+
+
+def blocks(sizes: Array, block: int) -> Iterator[tuple[Array, Array]]:
+    """Go through entries of these sizes, ``block`` items at once. Yield the entry to which each item belongs, and its place in there."""
+    ends = sizes.cumsum()
+    for low in range(0, ends[-1] if ends.size else 0, block):
+        item = np.arange(low, min(low + block, ends[-1]))
+        entry = np.searchsorted(ends, item, side="right")
+        yield entry, item - (ends - sizes)[entry]
+
+
 def _both_ways(counts: Array) -> Array:
     """Split each contact half and half between its two orientations. One within a group stays whole."""
     halves: Array = (counts + counts.swapaxes(-1, -2)) / 2
@@ -74,17 +88,6 @@ def count_by_group(edges: DailyEdges, group: Array, n_groups: int) -> Array:
     """
     place = (edges.day * n_groups + group[edges.left]) * n_groups + group[edges.right]
     return _both_ways(np.bincount(place, minlength=edges.n_days * n_groups**2).reshape(-1, n_groups, n_groups))
-
-
-def _once(values: Array) -> Array:
-    """Copy an array. One that only repeats values along an axis, as from ``np.broadcast_to``, is copied once along it."""
-    return np.array(values[tuple(slice(None) if step else slice(1) for step in values.strides)])
-
-
-def _own_copy(values: Array) -> Array:
-    """Copy an array so that nobody else can change it. One that only repeats values stays small."""
-    once = _once(values)
-    return once if once.shape == values.shape else np.broadcast_to(once, values.shape)
 
 
 def _sums_by_kind(weight: Array, first: Array) -> tuple[Array, Array]:
@@ -104,7 +107,7 @@ def _sums_by_kind(weight: Array, first: Array) -> tuple[Array, Array]:
 
 
 @dataclass(frozen=True)
-class Network:
+class Network(Settings):
     """People who meet in pairs, at most once a day.
 
     ``groups``: names. ``group``: each person's place in them, [N].
@@ -117,6 +120,8 @@ class Network:
 
     Pairs do not affect each other. There is no limit on a person's contacts, no space, and no personal taste for a
     group. Days hold no order of events and no durations.
+
+    Arrays are copied and cannot be changed. Use ``dataclasses.replace`` to get a changed network.
     """
 
     groups: tuple[str, ...]
@@ -129,8 +134,8 @@ class Network:
 
     def __post_init__(self) -> None:
         """Refuse impossible values."""
-        groups, group, present = tuple(self.groups), np.array(self.group), _own_copy(np.asarray(self.present))
-        probability = np.array(self.probability, float)
+        groups, group, present = tuple(self.groups), own(self.group), own(self.present)
+        probability = own(self.probability, float)
         size = len(groups)
         if not size or len(set(groups)) != size:
             raise ValueError("groups needs unique names")
@@ -148,19 +153,10 @@ class Network:
         for name, value in {"groups": groups, "group": group, "present": present, "probability": probability}.items():
             object.__setattr__(self, name, value)
         if self.activity is not None:
-            activity = np.array(self.activity, float)
+            activity = own(self.activity, float)
             if activity.shape != group.shape or not np.all((activity > 0) & np.isfinite(activity)):
                 raise ValueError("activity needs one positive, finite weight per person")
             object.__setattr__(self, "activity", activity)
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Send attendance that only repeats to another process as it is held, and not written out for every person and day."""
-        return {name: value for name, value in self.__dict__.items() if name != "_effort"} | {"present": (_once(self.present), self.present.shape)}
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Take it back."""
-        once, shape = state["present"]
-        self.__dict__.update(state | {"present": once if once.shape == shape else np.broadcast_to(once, shape)})
 
     @cached_property
     def _effort(self) -> Array | None:
@@ -226,6 +222,7 @@ class Network:
         number of pairs worked on at once, does not change the result. Time grows with the square of the number of
         people. Memory grows with the contacts and ``block``.
         """
+        check_block(block)
         n_days, n_people = self.present.shape
         whole = list(self._pairs(block)) if self._first_pairs()[-1] <= block else None
         absent = np.zeros(n_people, bool)

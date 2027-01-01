@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from scipy import stats
 
-from socialsim.arrays import Array, Generator
+from socialsim.arrays import Array, Generator, Settings
 from socialsim.world import Groups
 
 PAIR_DAYS = "pairs by day"
@@ -130,7 +130,7 @@ class Pairs:
 
 
 @dataclass(frozen=True)
-class Dates:
+class Dates(Settings):
     """How dates go wrong. Everything is off by default. The steps happen in this order.
 
     ``followed``: daily growth rate of an outbreak that is analyzed while it grows. Most infectors then fell ill
@@ -154,6 +154,7 @@ class Dates:
 
     def __post_init__(self) -> None:
         """Refuse impossible values."""
+        super().__post_init__()
         lengths = self.lengths()
         if lengths.ndim != 1 or not lengths.size or np.any(lengths < 0) or not np.isclose(lengths.sum(), 1):
             raise ValueError("window must be chances that add up to 1")

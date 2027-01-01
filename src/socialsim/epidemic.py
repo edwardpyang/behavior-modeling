@@ -9,8 +9,8 @@ import numpy as np
 from scipy import stats
 from scipy.optimize import root_scalar
 
-from socialsim.arrays import Array, Generator
-from socialsim.network import Network
+from socialsim.arrays import Array, Generator, Settings, own
+from socialsim.network import Network, blocks
 from socialsim.timing import day_chances
 
 NEVER = -1
@@ -230,17 +230,8 @@ class Hazards(NamedTuple):
     exact: bool
 
 
-def _blocks(sizes: Array) -> Iterator[tuple[Array, Array]]:
-    """Go through entries of these sizes in blocks. Yield the entry to which each item belongs, and its place in there."""
-    ends = sizes.cumsum()
-    for low in range(0, ends[-1] if ends.size else 0, BLOCK):
-        item = np.arange(low, min(low + BLOCK, ends[-1]))
-        entry = np.searchsorted(ends, item, side="right")
-        yield entry, item - (ends - sizes)[entry]
-
-
 @dataclass(frozen=True)
-class Epidemic:
+class Epidemic(Settings):
     """An infection that starts with ``first_cases`` people on day 0: so many at random, or these people, by number.
 
     People meet as in ``network``, whose days limit the epidemic. Everyone must be present on all of them. Each person can
@@ -279,7 +270,7 @@ class Epidemic:
         for name, length in (("contacts", days), ("protection", size), ("arrivals", days)):
             values = getattr(self, name)
             if values is not None:
-                values = np.array(values, float)
+                values = own(values, float)
                 if values.shape != (length,) or not np.all((values >= 0) & np.isfinite(values)):
                     raise ValueError(f"{name} needs {length} numbers of at least 0: got shape {values.shape}")
                 object.__setattr__(self, name, values)
@@ -293,7 +284,7 @@ class Epidemic:
             if not 1 <= self.first_cases <= np.count_nonzero(self._open):
                 raise ValueError("first_cases must be from 1 to the number of people who can be infected")
             return
-        people = np.array(self.first_cases)
+        people = own(self.first_cases)
         if people.ndim != 1 or not people.size or people.dtype.kind not in "iu" or np.any((people < 0) | (people >= size)):
             raise ValueError("first_cases needs the numbers of people, from 0 to one less than there are")
         if len(np.unique(people)) != people.size:
@@ -441,7 +432,7 @@ class Epidemic:
             some, all_pairs = generator.poisson(np.where(listed, 0, peak * pairs)), np.where(listed, pairs, 0)
             for every, sizes in ((False, some), (True, all_pairs)):
                 row, other = np.nonzero(sizes)
-                for entry, position in _blocks(sizes[row, other]):
+                for entry, position in blocks(sizes[row, other], BLOCK):
                     kind, kind_of_other = kinds[row[entry]], other[entry]
                     if every:
                         left, right = np.divmod(position, count[kind_of_other])

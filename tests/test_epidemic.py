@@ -13,6 +13,7 @@ from socialsim import Course, Epidemic, EpidemicDraw, Network, days_to_reach, rn
 from socialsim import epidemic as module
 from socialsim.epidemic import NEVER, Meeting, _first_infection, first_infection, growth_rate, hazard, highest_hazard
 from socialsim.growth import early_growth
+from socialsim.network import blocks
 
 COURSE = Course(incubation_mean=5.8, incubation_shape=3.7, peak=-1, sd=2.2, risk=0.3)
 CHANCE = np.array([[0.05, 0.02], [0.02, 0.06]])
@@ -322,13 +323,12 @@ def test_a_calendar_of_more_than_256_days():
     assert np.bincount(infected + 1).tolist() == [620 - 599, 1, *[2] * 299]
 
 
-def test_blocks_go_through_every_item_once(monkeypatch):
-    monkeypatch.setattr(module, "BLOCK", 4)
+def test_blocks_go_through_every_item_once():
     sizes = np.array([3, 9, 1, 4])
-    entry, place = np.concatenate(list(module._blocks(sizes)), 1)
+    entry, place = np.concatenate(list(blocks(sizes, 4)), 1)
     assert np.array_equal(entry, np.repeat(np.arange(4), sizes))
     assert place.tolist() == [*range(3), *range(9), 0, *range(4)]
-    assert not list(module._blocks(np.zeros(0, int)))
+    assert not list(blocks(np.zeros(0, int), 4))
 
 
 @pytest.mark.parametrize("persistence", [0, 0.6, 1])

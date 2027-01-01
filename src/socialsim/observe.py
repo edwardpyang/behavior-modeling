@@ -20,7 +20,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
-from socialsim.arrays import Array
+from socialsim.arrays import Array, Settings
 
 
 class Stage(Protocol):
@@ -55,7 +55,7 @@ def _confusion(values: ArrayLike, other: int, size: int) -> Array:
 
 
 @dataclass(frozen=True)
-class Reporting:
+class Reporting(Settings):
     """Chance that an event is recorded at all: a scalar, [actor, target], or one of those per stratum."""
 
     prob: ArrayLike
@@ -66,7 +66,7 @@ class Reporting:
 
 
 @dataclass(frozen=True)
-class ActorLabelError:
+class ActorLabelError(Settings):
     """Actor misclassification: [label, recorded], [true target, label, recorded], or the latter per stratum."""
 
     confusion: ArrayLike
@@ -79,7 +79,7 @@ class ActorLabelError:
 
 
 @dataclass(frozen=True)
-class TargetLabelError:
+class TargetLabelError(Settings):
     """Target misclassification: [label, recorded], [true actor, label, recorded], or the latter per stratum."""
 
     confusion: ArrayLike
@@ -92,7 +92,7 @@ class TargetLabelError:
 
 
 @dataclass(frozen=True)
-class MissingLabel:
+class MissingLabel(Settings):
     """Chance that each label is left blank: scalars, [true actor, true target], or the latter per stratum."""
 
     actor: ArrayLike = 0.0
@@ -112,7 +112,7 @@ class MissingLabel:
 
 
 @dataclass(frozen=True)
-class Pipeline:
+class Pipeline(Settings):
     """Observation stages, applied in order. No stages means perfect observation."""
 
     stages: tuple[Stage, ...] = ()
