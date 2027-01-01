@@ -35,6 +35,8 @@ from socialsim.onset import (
     window_start,
 )
 from socialsim.outbreak import ChainCell, Outbreak, OutbreakCell, Tracing
+from socialsim.scenarios import run_outbreaks, share_infected
+from socialsim.sparse_network import SparseNetwork
 from socialsim.spread import ClusterReproduction, Dispersion, Reproduction, TopShare
 from socialsim.timing import Dates, PairCell, PairRecords, Pairs, Reversed
 from socialsim.world import Groups, World
@@ -119,4 +121,7 @@ __all__ = [
     "InfectionsFit",
     "Reports",
     "days_to_reach",
+    "SparseNetwork",
+    "run_outbreaks",
+    "share_infected",
 ]

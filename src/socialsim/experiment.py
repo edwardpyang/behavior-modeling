@@ -1,7 +1,6 @@
 """Repeat a study many times against a known truth and score its statistics."""
 
 from collections.abc import Callable, Mapping
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
@@ -15,10 +14,10 @@ from socialsim.estimand import Estimand
 from socialsim.estimate import Scale
 from socialsim.manifest import describe, manifest
 from socialsim.observe import Pipeline, complete_cases
+from socialsim.repeat import repeat
 from socialsim.world import Groups, World
 
 LEVEL = 0.05
-CHUNKS_PER_WORKER = 8
 
 
 class Condition(Protocol):
@@ -211,14 +210,7 @@ class Experiment:
 
     def run(self, workers: int = 1) -> Results:
         """Run the experiment. The results do not depend on ``workers``."""
-        repetitions = range(self.repetitions)
-        if workers == 1:
-            runs = [self._repetition(number) for number in repetitions]
-        else:
-            chunk = max(1, self.repetitions // (workers * CHUNKS_PER_WORKER))
-            with ProcessPoolExecutor(workers) as pool:
-                runs = list(pool.map(self._repetition, repetitions, chunksize=chunk))
-        stacked = np.stack(runs)
+        stacked = np.stack(repeat(self._repetition, self.repetitions, workers))
         estimates, truth = {}, {}
         for row, (cell_name, cell) in enumerate(self.cells.items()):
             expected, records = cell.truth(), cell.recorded()

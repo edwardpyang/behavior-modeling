@@ -1,6 +1,8 @@
 # Sparse generation of daily social contacts
 
-**Status:** ⏳ Partially implemented (2026-12-31). Milestone 1, expected counts, is built. Milestones 2 to 4 are not started and wait for a study that needs them, see "When to build".
+**Status:** ✅ Completed (2027-01-01). `SparseNetwork` passed the release test below and is exported.
+
+_Earlier status: ⏳ Partially implemented (2026-12-31). Milestone 1, expected counts, was built. Milestones 2 to 4 waited for a study that needs them, see "When to build"._
 
 _Earlier status: 📋 Not started (2026-12-31). Revised after a review that replaced the sampling method. Milestone 1 is worth building now. The others wait for a study that needs them, see "When to build"._
 
@@ -184,9 +186,9 @@ Each milestone ends with `make check` and an update of the status above.
 |      | Milestone            | Done when                                                                                                                                                                      |
 | ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1 ✅ | Expected counts      | They match listed pairs for equal, repeated and distinct activity, absences and visibility. Draws do not change. Every saved result that changes is listed with its difference |
-| 2    | Drawing one day      | Chances and independence are right for equal and uneven activity, for q of 0, near 1 and 1, and for groups with nobody or one person                                           |
-| 3    | Days, runs and cells | Every history has the right chance. Replay and worker checks pass. Recording never changes who meets                                                                           |
-| 4    | Measure and decide   | The criteria below are met, or the reason for stopping is written down                                                                                                         |
+| 2 ✅ | Drawing one day      | Chances and independence are right for equal and uneven activity, for q of 0, near 1 and 1, and for groups with nobody or one person                                           |
+| 3 ✅ | Days, runs and cells | Every history has the right chance. Replay and worker checks pass. Recording never changes who meets                                                                           |
+| 4 ✅ | Measure and decide   | The criteria below are met, or the reason for stopping is written down                                                                                                         |
 
 ### Whether to release it
 
@@ -198,6 +200,35 @@ Time whole experiments in both of these cases, alternating with `Network`, with 
 Release it if the median ratio is at least 2 in **both**, no process uses more than 1 GiB, and every check passes. Compare against `Network` with the expected counts of milestone 1, so that their gain is not counted again. If it fails, remove the code and keep the results here. Do not leave an unused sampler in the package.
 
 Also time 400 people, 10,000 people, and 55 contacts a day, where less is gained. With 100,000 people time only the draw and report its memory. A whole experiment does not fit in 1 GiB: with 10 contacts a day, the contacts before and after recording alone take 576 MiB, and an earlier prototype reached 2 GiB. CI runs small cases and checks no times.
+
+#### ✅ Milestones 2 to 4, built on 2027-01-01
+
+They were built before a study needed them, because the owner asked for it. Measured as described above, on the same machine:
+
+| Whole experiment, 2,000 people | `Network` | `SparseNetwork` | Median ratio | Memory of a worker |
+| ------------------------------ | --------: | --------------: | -----------: | -----------------: |
+| Equal activity, full           |     6.4 s |           0.7 s |          9.3 |    at most 113 MiB |
+| Gamma activity, 70% attendance |     9.1 s |           0.7 s |         12.8 |    at most 113 MiB |
+
+| One draw, 28 days | Contacts a day | `Network` | `SparseNetwork` |
+| ----------------: | -------------: | --------: | --------------: |
+|               400 |             11 |    0.03 s |          0.02 s |
+|             2,000 |             11 |     1.2 s |           0.1 s |
+|             2,000 |             55 |     1.2 s |           0.6 s |
+|            10,000 |             10 |     30 s¹ |           0.6 s |
+|           100,000 |             10 |   not run |          10.7 s |
+
+¹ One group and persistence 0.3, a single run. The other rows have eight groups and equal activity. With Gamma activity and 70% attendance `SparseNetwork` takes about the same.
+
+The draw for 100,000 people used 1.2 GiB at its peak.
+
+Three things differ from the design:
+
+- **Each group's activity is added up on its own.** In one running total, as in the prototype, a group with an activity of 10²⁰ would have hidden a group with an activity of 1, which would then never meet.
+- **`_draw` takes the network and a key**, and not seven arrays, so that `Network.chance` stays the only formula.
+- **Histories are checked with 300 people of five kinds**, whose pairs are independent, and not with 12,000 draws of five people. That gives 43,200 or more pairs of most kinds in 12 draws.
+
+21 deliberate mistakes were made in this change, 16 of them in the sampler. The tests caught 18. Two of the others change no result. One lost the last pair of a listed block, and the test of block sizes now catches it.
 
 ## Testing strategy
 

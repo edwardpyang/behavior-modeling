@@ -28,6 +28,7 @@ from socialsim import (
     Pipeline,
     Reporting,
     SameGroupShare,
+    SparseNetwork,
     World,
     standardized,
     summarize_edges,
@@ -40,7 +41,7 @@ WITHIN, BETWEEN = 0.08, 0.02  # Chance that two of 400 people meet on a day.
 MEMORY_BUDGET = 2**30  # Bytes for each process.
 MINUTES = 10
 KERNEL_COPIES = 2  # Applying a stage makes a second kernel while the first still exists.
-MODELS = ("network", "independent events", "habits")
+MODELS = ("network", "sparse network", "independent events", "habits")
 
 
 @dataclass(frozen=True)
@@ -60,13 +61,14 @@ class Case:
         """Return people who are always present, in groups of equal size."""
         chance = self.density * np.where(np.eye(self.groups, dtype=bool), WITHIN, BETWEEN)
         names = tuple(f"group {number}" for number in range(self.groups))
-        return Network(names, np.arange(self.people) % self.groups, np.ones((DAYS, self.people), bool), chance, PERSISTENCE)
+        kind = SparseNetwork if self.model == "sparse network" else Network
+        return kind(names, np.arange(self.people) % self.groups, np.ones((DAYS, self.people), bool), chance, PERSISTENCE)
 
     def cell(self) -> Condition:
         """Return the condition to time. Each contact is recorded with the same chance in every model."""
         network = self.network()
         pipeline = Pipeline((Reporting(np.full((DAYS if self.by_day else 1, self.groups, self.groups), KEPT)),))
-        if self.model == "network":
+        if isinstance(network, SparseNetwork) or self.model == "network":
             return NetworkCell(network, np.ones(network.present.shape), pipeline)
         ones = np.ones(self.groups)
         world = World.create(network.groups, np.ones(DAYS), ones, ones, affinity=network.expected(), zones=np.zeros(DAYS, int))
@@ -125,7 +127,7 @@ def measure(case: Case, repetitions: int) -> Cost:
     steps = [_time_steps(cell, number) for number in range(repetitions)] if isinstance(cell, NetworkCell) else [[np.nan] * 3]
     total, estimate = np.median(times, 0)
     contacts, recording, summary = np.median(steps, 0)
-    pairs = case.people * (case.people - 1) // 2 if case.model == "network" else 0
+    pairs = case.people * (case.people - 1) // 2 if "network" in case.model else 0
     return Cost(setup, total, contacts, recording, estimate, summary, memory, float(np.mean(events)), pairs)
 
 

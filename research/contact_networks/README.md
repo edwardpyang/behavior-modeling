@@ -239,6 +239,8 @@ Each model has the same groups, days, expected contacts, share recorded (80%) an
 
 A first version took 3.2 seconds per repetition with 2,000 people. Listing pairs without a search and comparing contacts without removing repeats brought that to 1.4 without changing a single draw.
 
+Since 2027-01-01 there is also `SparseNetwork`, which draws contacts and not pairs. Whole experiments like those with 2,000 people here ran 9 to 13 times as fast with about 11 contacts a day, see [the plan](../../docs/plans/sparse-networks-plan.md). `speed.py` times it beside the others.
+
 Measured on 2026-12-31 on two ARM Cortex-A78 cores with 7 GiB of memory, Linux, Python 3.12.3 and NumPy 2.6.0. Contacts had a persistence of 0.64 and two people met with a chance of 8% within a group and 2% between groups. The third row divides those chances by five.
 
 ## Limits

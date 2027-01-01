@@ -305,10 +305,10 @@ class Epidemic:
         """How many people are infected at the start."""
         return self.first_cases if isinstance(self.first_cases, int | np.integer) else len(self.first_cases)
 
-    @property
+    @cached_property
     def _open(self) -> Array:
         """Return the chance that a contact that infects others would infect each person, [N]."""
-        return np.ones(self.network.group.size) if self.protection is None else 1 - self.protection
+        return np.broadcast_to(1.0, self.network.group.size) if self.protection is None else 1 - self.protection
 
     def _likeliest(self) -> float:
         """Return the highest chance that any two people meet on a usual day."""

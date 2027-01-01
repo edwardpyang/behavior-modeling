@@ -235,16 +235,15 @@ choices = {
     "half are immune": replace(epidemic, protection=half_immune),
     "half are immune, and some bring it in": replace(epidemic, protection=half_immune, arrivals=abroad),
 }
-for name, choice in choices.items():
-    share = [(choice.draw(np.random.default_rng(number)).infected >= 0).mean() for number in range(200)]
-    print(f"{name}: {np.mean(share):.0%} infected on average")
+for name, shares in run_outbreaks(choices, repetitions=200, workers=2).items():
+    print(f"{name}: {shares.mean():.0%} infected on average")
 ```
 
 ```text
-nothing: 61% infected on average
-fewer contacts for four weeks: 40% infected on average
+nothing: 60% infected on average
+fewer contacts for four weeks: 42% infected on average
 half are immune: 1% infected on average
-half are immune, and some bring it in: 12% infected on average
+half are immune, and some bring it in: 11% infected on average
 ```
 
 These inputs are made up. Results like these compare choices, and depend on the inputs: run each choice over every input you find plausible before you rank them.
@@ -311,7 +310,7 @@ The next three studies use made-up data.
 ## Limits
 
 - Events in a stratum depend on group, zone and habit only. There is no movement or adaptive behavior yet.
-- A `Network` has contacts once a day at most, without order or duration. Its cost grows with the square of the number of people.
+- A `Network` has contacts once a day at most, without order or duration. Its cost grows with the square of the number of people. For thousands of people who each meet few, use a `SparseNetwork`: the same settings and distribution, and a cost that grows with the contacts.
 - An `Epidemic` has no overlapping circles of contacts, and no infections without symptoms. Contacts can change for everyone at once, and not for some. Protection does not fade. It needs everyone present every day.
 - An `Outbreak` has no immunity, and does not use networks. It says how many people cases infect, not when or whom. `Pairs` says when, for one infector and one infected person, and does not change during an outbreak.
 - Estimands are odds ratios, shares, rates, and ratios of shares or rates. Differences are not built in. A rate takes its population as right.
