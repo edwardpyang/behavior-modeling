@@ -336,6 +336,10 @@ The next three studies use made-up data.
 
 [research/referrals](research/referrals/README.md) builds three worlds in which one patient group appears to be referred less often: doctors treat it differently, its referrals go unrecorded, or it sees different doctors. Within practices the recorded odds ratio is the same in all three. Comparing patients of the same doctor exposes the third. The first two look nearly the same, and exactly the same if the share of referrals entered varies between doctors in a certain way. Then no amount of data separates them, but checking a few dozen charts could.
 
+### Does it help if several neighbors show someone the same thing?
+
+[research/detective_game](research/detective_game/README.md) uses a published experiment in which 2,400 people passed clues to random neighbors. Another neighbor persuaded people, a little: they took back a rejected clue 1.46 times as often after one more neighbor showed it, where simulated games without persuasion give 1.05. A second showing seemed to work less than a first. But people with opinions of their own give nearly the same picture when every showing works alike, so the records cannot say.
+
 ### Do people need several nudges before they share something?
 
 [research/sharing](research/sharing/README.md) asks what records of a campaign could say about that. The amount of data is not the problem: with one campaign that 300 people take up, the fit found that people "need several" or "lose interest" in 98% of repetitions or more when it was true. Differences between people are. When active people were also more willing, the usual fit was sure that people need several nudges although one was enough. Comparing people of similar activity repaired that. When willingness varied for no visible reason, the fit said that people lose interest, and nothing repaired it.
