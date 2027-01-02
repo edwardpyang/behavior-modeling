@@ -1,6 +1,8 @@
 # Play and score many simulated sets of games on a GPU
 
-**Status:** 📋 Not started (2027-01-02). Rewritten after [PR #17](https://github.com/edwardpyang/behavior-modeling/pull/17) was merged and its code was measured. Milestones 1 and 2 are worth doing now. The others wait for the test in "When to build".
+**Status:** ⏳ Partially implemented (2027-01-02). Milestones 1, 2 and 4 are built, and tested without a GPU. **Nobody has run it on a GPU yet**, so the speed test of milestone 3 and the decision of milestone 5 are open.
+
+_Earlier status: 📋 Not started (2027-01-02). Rewritten after [PR #17](https://github.com/edwardpyang/behavior-modeling/pull/17) was merged and its code was measured. Milestones 1 and 2 were worth doing at once, and the others waited for the test in "When to build"._
 
 _Original status: 📋 Not started (2027-01-01). The first version moved only the simulation to a GPU, compared four runtimes, and was written against an earlier version of PR #17._
 
@@ -55,23 +57,36 @@ Milestones 1 and 2 are small and stand alone. Go on to milestone 3 only if one o
 
 By the estimates above the present study will not pass. It would save minutes.
 
+Edward decided on 2027-01-02 to build it at once, for the Nvidia GPU first. So this test was skipped. The limits on speed and the tests were not.
+
+### What was built
+
+- **One random number a second for each person and clue.** Nobody does more than one thing with a clue in a second, so one number says whether it happens and, for a clue that is filed, whether it is kept.
+- **One bit a second comes back.** What someone can do next with a clue follows from what they did before. So the bits and the clues that were kept are the whole record. That is about 1 MB a set once what is empty is left out.
+- **Parts of a second are drawn on the processor**, in 64 bits, since nothing in a game depends on them.
+- **No list of showings.** What a showing is worth follows from when the three neighbors began.
+- **Matrices are inverted by hand.** The CUDA version of MLX 0.33.0 says that it has no inverse. None of the other operations that it lacks is used.
+- **The processor does any fit for which 32 bits may be too few**: those that do not settle in 60 rounds or have an error above 10.
+
+One set leaves 0.43 s of work on one core of the machine above, against 2.5 s without a GPU. So the GPU can make the study at most six times as fast, with the same number of cores.
+
 ## Architecture
 
 ```text
-research/detective_game/persuade.py                MOD  milestone 2: faster sums in `mixed`
-research/detective_game/speed.py                   NEW  milestone 1: times each part on made-up games
-research/detective_game/device.py                  NEW  milestone 4: `play` and `mixed` for a batch, with MLX
-research/detective_game/detective_game.py          MOD  milestone 4: `--device`, off by default
-research/detective_game/test_device.py             NEW  milestone 4
-research/detective_game/README.md                  MOD  how long it takes, and on what
-pyproject.toml                                     MOD  milestone 4: an optional group for MLX
+research/detective_game/persuade.py                MOD  faster sums in `mixed`; `answer` takes fits made elsewhere
+research/detective_game/again.py                   NEW  `Again`, from detective_game.py, and `repeat_batches`
+research/detective_game/device.py                  NEW  `play_many` and `mixed_many`, with MLX
+research/detective_game/logs.py                    NEW  what goes between the processor and the GPU, without MLX
+research/detective_game/game_speed.py              NEW  times both on made-up games, and compares answers
+research/detective_game/detective_game.py          MOD  `--batch`, off by default
+research/detective_game/test_device.py             NEW
+research/detective_game/README.md                  MOD  how to run it
+pyproject.toml, uv.lock, Makefile                  MOD  a group `cuda`; MLX without a GPU for the tests
 ```
-
-The probe of milestone 3 is a scratch file in `.tmp/`, run with `uv run --with`.
 
 **What runs where.** The device plays a batch of sets and fits the nine models of each: three for all games, and three for each kind of clues. The processor does the rest of `answer` and `facts`, which needs quantiles, counts and lists of varying length. One process owns the device, and the others get plain NumPy arrays.
 
-**What changes shape.** `play` keeps lists of the showings that can still act. On the device these become one cell for each neighbor of each pair, with the second it began and what it is worth, and a mask. Clues are padded to the most in any game, as `Seats.exists` has it already. Episodes of showing and withdrawing get a fixed number of places, and a set that needs more fails by name.
+**What changes shape.** `play` keeps lists of the showings that can still act. On the device these become one cell for each neighbor of each pair, with the second it began and what it is worth, and a mask. Clues are padded to the most in any game, as `Seats.exists` has it already. Episodes of showing and withdrawing are worked out later, from the bits.
 
 **What stays within one set.** `play` and `answer` sort clues into fifths by quantiles over *all* games of a side. A batch must never pool sets for that.
 
@@ -80,36 +95,28 @@ The probe of milestone 3 is a scratch file in `.tmp/`, run with `uv run --with`.
 None change. Inside the study:
 
 ```python
-@dataclass(frozen=True)
-class Batch:
-    """Work for some repetitions of one world: what ``Again`` returns for each of them, in order."""
-
-    places: Seats
-    players: tuple[Player, ...]
-    name: str
-
-    def __call__(self, numbers: Array) -> list[tuple[list[list[float]], list[float]]]: ...
+def repeat_batches(work: Again, repetitions: int, workers: int, batch: int) -> list[Found]: ...
 
 
-def play_many(places: Seats, player: Player, keys: Array) -> Record: ...
+def play_many(places: Seats, player: Player, keys: Array, luck: Callable[[int], Array] | None = None) -> list[Log]: ...
 
 
-def mixed_many(answer: Array, design: Array, used: Array) -> Mixed: ...
+def mixed_many(codes: Array) -> list[list[Mixed | None]]: ...
 ```
 
-Every field of the `Record` and of `Mixed` gets a first axis of sets, `[sets, games, people, clues, ...]`. `keys` is `[sets]`, 64-bit. `answer` and `used` are `[sets, games, people, clues]`, and `design` has one more axis of columns. `persuade.answer` gets an optional argument for fits made elsewhere, so there is one version of everything that stays on the processor.
+`repeat_batches` returns what `repeat(work, repetitions, workers)` does. `keys` is `[sets, 2]`, of 32 bits each, and `codes` is `[sets, games, people, clues]`, one number that holds all that the fits need to know. `luck` gives the random numbers in tests. `persuade.answer` takes fits made elsewhere, so there is one version of everything that stays on the processor.
 
-**Random numbers.** The key of a set comes from `rng.stream(SEED, number, name, str(side))`, the same four names as now, and is then split by purpose and second. So a set does not depend on the size of its batch, its place in it, or the other worlds. The draws differ from those of the processor. Results from the two are never mixed in one world, and each is saved with the name of what drew it.
+**Random numbers.** The key of a set comes from `rng.stream(SEED, number, name, str(side))`, the same four names as now, and is then split by purpose and second. So a set does not depend on the size of its batch, its place in it, or the other worlds. The draws differ from those of the processor. Results from the two are never mixed in one world, and the saved results name what played them.
 
 ## Implementation order
 
 Each milestone ends in `make check` and an updated status here.
 
-1. **Measure on the machines that would run it.** `speed.py` times `play`, `mixed` and the rest of `answer` on made-up games, alone and with a worker on *every* physical core, at one BLAS thread each. Run it on the M2 Max and on the desktop, and put the results here in place of the estimates.
-1. **Make the processor faster.** Add up rows in `mixed` with a sparse matrix. Saved results must not change by a digit, and `test_the_mixed_model_matches_a_plain_one` must still pass. Do not batch. Then apply "When to build". **Stop here unless it passes.**
-1. **Probe MLX, for two days at most.** One scratch file with the 480 seconds of `play` and the steps of `mixed`, in 32 bits, for batches of 1, 8, 32 and 128 sets. The same file runs on both machines. Count compiling and copying, and wait for the device before reading the clock. The small inversions may need their own code, see "Assumptions". Together with the rest of `answer` on every core, the whole of `Again` must take at most half as long as milestone 2 on the same machine. **Stop if it does not.** A machine that fails is dropped, and the other can go on.
-1. **Build `device.py`** and pass the tests below.
-1. **Decide.** Run the whole study both ways on one machine. Release it, off by default, if it takes at most half as long and the answers agree. If not, keep the findings here and remove the code.
+1. ⏳ **Measure on the machines that would run it.** `game_speed.py` times `play`, scoring, and the whole of `Again` on made-up games, with a worker on *every* physical core at one BLAS thread each. It is built. The results from the M2 Max and the desktop still have to replace the estimates here.
+1. ✅ **Make the processor faster.** `mixed` adds up rows with a sparse matrix, and `answer` takes about a fifth less time. Every answer is the same to the last digit, in the records and in three simulated sets.
+1. ⏳ **Measure the GPU.** `make speed-detective-game CUDA=1 AGREE=2000` times batches of 8, 16 and 32 sets, and counts copying and everything that stays on the processor. The first batch, with compiling, is shown apart. The whole of `Again` must take at most half as long as on every core of the same machine. **Stop if it does not.** A machine that fails is dropped, and the other can go on.
+1. ✅ **Build `device.py`.** It passes the tests below on the processor version of MLX. They still have to pass on a GPU.
+1. 📋 **Decide.** Run the whole study both ways on one machine. Keep it, off by default, if it takes at most half as long and the answers agree. If not, keep the findings here and remove the code.
 
 ## Testing strategy
 
@@ -118,16 +125,16 @@ Matching the *distributions* of two programs is expensive. To show that a chance
 | What                      | Checked against                                                                                                                                                                                                        | Why it is independent                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | The rules of a second     | A plain loop over people and clues in the test, on tiny games. Both read each draw from a table by cell, second and purpose. Records must be equal, apart from draws within rounding of the chance, which are counted. | It shares no code, and nothing is left to chance.          |
-| The rules of a whole game | `test_simulated_games_keep_to_the_rules`, `test_rates_are_those_that_were_asked_for` and `test_drifts_have_the_size_and_company_that_was_asked_for`, run on the device too.                                            | They check records by counting, and not by another `play`. |
+| The rules of a whole game | `test_simulated_games_keep_to_the_rules`, and `test_rates_are_those_that_were_asked_for`, run on the device too.                                                                                                       | They check records by counting, and not by another `play`. |
 | The fits                  | `mixed` on the same records, in 64 bits. Coefficients within 1% of a standard error, and the same fits marked as not estimable.                                                                                        | The processor's version is checked against a plain one.    |
 | Batches                   | The same sets in batches of 1, 7 and 32, in another order, and next to another world. Records must be equal on one machine.                                                                                            | Any pooling or reuse of keys shows.                        |
 | Random numbers            | Uniforms and gammas against their distributions; effects of people shared across clues, and of clues across people; no correlation between sets, or between neighbors in a batch.                                      | The laws are known.                                        |
 | Everything together       | 2,000 sets of the steady world and of one that drifts, from each program. Compare means, spreads, and how often each question is called significant at 0.05, with intervals for the differences.                       | It looks for what the others missed. It is not the proof.  |
-| Failures                  | Too many episodes, too little memory, no device, and records where nothing can be estimated.                                                                                                                           | Each must fail by name, or give NaN. Nothing is left out.  |
+| Failures                  | No device, neighbors who do not see each other, and records where nothing can be estimated. Too little memory is MLX's own error.                                                                                      | Each must fail by name, or give NaN. Nothing is left out.  |
 
 The last comparison can see a difference of about 1.4 points in a chance of 0.05, and no smaller one. Report that with the result.
 
-Ordinary CI has no GPU, so `test_device.py` is skipped there by name. Nothing is released without a recorded run on each machine that is supported.
+Ordinary CI has no GPU, so `test_device.py` runs there on the processor version of MLX. That tests the rules, and not CUDA. Nothing is released without a recorded run on each machine that is supported.
 
 ## Risks and Gaps
 
@@ -137,7 +144,7 @@ Ordinary CI has no GPU, so `test_device.py` is skipped there by name. Nothing is
 | The estimates are wrong, for example because of many small steps on the device. | Nobody relies on them. Milestone 3 measures before anything is built.                                                                                         |
 | A weak comparison flatters the GPU.                                             | Compare with milestone 2 on every core of the same machine, and time the whole of `Again`.                                                                    |
 | 32 bits change an answer in a world not tried yet.                              | The test of the fits covers all five worlds and sparse records. If it fails, leave those fits on the processor, and apply the limit of 1.8×: that means stop. |
-| Drawing with a key for each set is slow or wrong on a device.                   | It gave the right draws with MLX 0.33.0 on a processor. Check it first in milestone 3, or write the generator by hand.                                        |
+| Drawing with a key for each set is slow or wrong on a device.                   | It is right with MLX 0.33.0 on a processor. The tests check it on a GPU.                                                                                      |
 | MLX behaves differently on Apple and on Nvidia hardware.                        | Run every test on both. Support only what passed.                                                                                                             |
 | A batch does not fit in memory.                                                 | Measure the peak in milestone 3, and choose the size before the run. Fail if it does not fit, and do not fall back quietly.                                   |
 | The model changes again and the two versions drift apart.                       | The comparison on the same random numbers breaks at once. If the model is still changing, do not start milestone 4.                                           |
@@ -148,6 +155,6 @@ Ordinary CI has no GPU, so `test_device.py` is skipped there by name. Nothing is
 - The times above come from one slow machine. The split between play and score may differ on others, and milestone 1 finds out.
 - The study ran in about 80 minutes on two cores, which fits 3,200 sets of 3 s. Nobody has timed it on the M2 Max or the desktop.
 - MLX has no 64-bit numbers on a GPU, on Apple or Nvidia hardware, by its [documentation](https://ml-explore.github.io/mlx/build/html/python/data_types.html). It [installs](https://ml-explore.github.io/mlx/build/html/install.html) on macOS 14 for Apple, and on Linux for Nvidia. A desktop that also starts Windows must run Linux for this.
-- MLX could not invert matrices on a GPU in 2024, by [issue 1238](https://github.com/ml-explore/mlx/issues/1238). Nobody has checked version 0.33.0 on a device. Milestone 3 does.
+- MLX 0.33.0 names the operations that it lacks with CUDA in its library: matrix inverses and other factorizations, and a few that are not used here. On Apple hardware this was not checked.
 - Bandwidths and arithmetic are published peaks: [RTX 5080](https://nanoreview.net/en/gpu-compare/geforce-rtx-5080-vs-apple-m5-ultra-gpu-80-core) and [M2 Max with 38 cores](https://hmc-tech.com/gpus/apple-38-core-m2-max-vs-apple-32-core-m5-max). The M2 Max with 30 cores has less arithmetic.
 - The number of sets in "Testing strategy" is for two one-sided tests at 5% with no true difference.

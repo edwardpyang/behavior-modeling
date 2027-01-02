@@ -7,11 +7,13 @@ Each question is asked about neighbors who have *ever* shown the clue, and about
 about people two seats away, whose clues cannot be seen. They cannot persuade anybody directly.
 """
 
+from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import numpy as np
 from games import LENGTH, Record, Seats, shown_by
 from repeats import CLOCK
+from scipy.sparse import csr_array
 from scipy.special import expit
 
 from socialsim.arrays import Array
@@ -55,20 +57,22 @@ def mixed(answer: Array, design: Array, spot: tuple[Array, Array, Array], shape:
     slope, by_person, by_clue = np.zeros(width), np.zeros((games, people)), np.zeros((games, clues))
     variances, error, before = np.array([1.0, 0.5]), np.zeros(width), (np.zeros(2), np.zeros(2))
 
-    def add(where: Array, values: Array, size: int) -> Array:
-        columns = [np.bincount(where, column, minlength=games * size) for column in values.T]
-        return np.stack(columns, axis=-1).reshape(games, size, -1)
+    def adder(where: Array, size: int) -> Callable[[Array], Array]:
+        """Return what adds up rows by person or by clue. A sparse matrix is faster than counting one column after another."""
+        rows = csr_array((np.ones(where.size), (where, np.arange(where.size))), (games * size, where.size))
+        return lambda values: (rows @ values).reshape(games, size, -1)
 
+    by_people, by_clues = adder(of_person, people), adder(of_clue, clues)
     for step in range(ROUNDS):
         chance = expit(design @ slope + by_person[game, person] + by_clue[game, clue])
         weight, left = chance * (1 - chance), (answer - chance)[:, None]
         heavy = design * weight[:, None]
         cross = np.bincount(pair, weight, minlength=games * people * clues).reshape(shape)
-        on_person, on_clue = add(of_person, heavy, people), add(of_clue, heavy, clues)
+        on_person, on_clue = by_people(heavy), by_clues(heavy)
         of_clues = cross.sum(1) + 1 / variances[1]
         pull = design.T @ left[:, 0] - FAINT * slope
-        pull_person = add(of_person, left, people)[..., 0] - by_person / variances[0]
-        pull_clue = add(of_clue, left, clues)[..., 0] - by_clue / variances[1]
+        pull_person = by_people(left)[..., 0] - by_person / variances[0]
+        pull_clue = by_clues(left)[..., 0] - by_clue / variances[1]
         # Without the clues.
         share = cross / of_clues[:, None]
         inner = -share @ cross.swapaxes(1, 2)
@@ -188,24 +192,57 @@ def _whole(rows: tuple[Array, ...], values: Array, view: Sight) -> Array:
     return found
 
 
-def answer(places: Seats, record: Record) -> Answers:
-    """Ask every question."""
-    view, shape = sight(places, record), places.begins.shape
+class Filings(NamedTuple):
+    """Every clue that someone filed after a neighbor showed it, one row each, and what they had seen of it by then.
+
+    ``asked``, [games, size, clues], also holds those that were never filed. ``spot``: game, person and clue. ``ever`` and
+    ``now`` count neighbors, ``hidden`` says whether someone out of sight had shown it, and ``start`` whether it was there from
+    the start. ``minute`` is the one in which it was filed.
+    """
+
+    asked: Array
+    spot: tuple[Array, Array, Array]
+    kept: Array
+    ever: Array
+    now: Array
+    hidden: Array
+    start: Array
+    minute: Array
+
+
+def filings(places: Seats, record: Record, view: Sight) -> Filings:
+    """List what was filed."""
     first = view.on[..., 0].min(-1)
     asked = np.isfinite(first) & ~places.begins & places.exists & (first < record.decided)
-    filed = asked & np.isfinite(record.decided)
-    spot = np.nonzero(filed)
-    decided, kept = record.decided[spot], record.kept[spot].astype(float)
-    minute = np.eye(CLOCK.size - 1)[np.minimum(decided // 60, CLOCK.size - 2).astype(int)]
-    others = np.column_stack([first[spot] == 0, minute])
-    ever, now = view.ever(record.decided)[spot], view.now(record.decided)[spot]
-    hidden = (view.far < record.decided[..., None]).any(-1)[spot]
-    keeps = mixed(kept, np.column_stack([ever >= 2, ever >= 3, others]).astype(float), spot, shape)
-    seen = now > 0  # A few people file a clue that has just gone.
-    showing = mixed(
-        kept[seen], np.column_stack([now >= 2, now >= 3, others])[seen].astype(float), (spot[0][seen], spot[1][seen], spot[2][seen]), shape
-    )
-    placebo = mixed(kept, np.column_stack([hidden, ever >= 2, ever >= 3, others]).astype(float), spot, shape)
+    spot = game, person, clue = np.nonzero(asked & np.isfinite(record.decided))
+    decided = record.decided[spot]
+    rows = Sight(view.on[spot], view.off[spot], view.far[spot])
+    hidden = (rows.far < decided[:, None]).any(-1)
+    minute = np.minimum(decided // 60, CLOCK.size - 2).astype(int)
+    return Filings(asked, (game, person, clue), record.kept[spot], rows.ever(decided), rows.now(decided), hidden, first[spot] == 0, minute)
+
+
+def models(filed: Filings) -> list[tuple[Array, Array]]:
+    """Return the rows and the design, [rows, columns], of each logistic model: about ever, now, and out of sight."""
+    others = np.column_stack([filed.start, np.eye(CLOCK.size - 1)[filed.minute]])
+    every, seen = np.ones(filed.kept.size, bool), filed.now > 0  # A few people file a clue that has just gone.
+    return [
+        (every, np.column_stack([filed.ever >= 2, filed.ever >= 3, others]).astype(float)),
+        (seen, np.column_stack([filed.now >= 2, filed.now >= 3, others])[seen].astype(float)),
+        (every, np.column_stack([filed.hidden, filed.ever >= 2, filed.ever >= 3, others]).astype(float)),
+    ]
+
+
+def answer(places: Seats, record: Record, fits: Sequence[Mixed | None] = (None, None, None)) -> Answers:
+    """Ask every question. ``fits`` are those of ``models``, for as many as were made elsewhere."""
+    view, shape = sight(places, record), places.begins.shape
+    found = filings(places, record, view)
+    asked, filed = found.asked, found.asked & np.isfinite(record.decided)
+    made = []
+    for one, (rows, design) in zip(fits, models(found), strict=True):
+        game, person, clue = (column[rows] for column in found.spot)
+        made.append(one or mixed(found.kept[rows].astype(float), design, (game, person, clue), shape))
+    keeps, showing, placebo = made
 
     likes = keeps.person[:, :, None] + keeps.clue[:, None]
     liked = np.searchsorted(np.quantile(likes[asked], np.arange(1, LIKED) / LIKED), likes)

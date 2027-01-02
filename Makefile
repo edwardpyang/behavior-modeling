@@ -1,4 +1,4 @@
-.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave study-hong-kong study-sharing study-detective-game clean
+.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave study-hong-kong study-sharing study-detective-game speed-detective-game clean
 
 # Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
 # rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
@@ -77,9 +77,17 @@ study-hong-kong:
 study-sharing:
 	uv run python research/sharing/sharing.py
 
-# Over an hour. GAMES holds the published records, outside this repository.
+# For an Nvidia GPU on Linux, set CUDA to 1. It changes what is installed in .venv, and the next `uv run` changes it back.
+CUDA_RUN = uv run $(if $(CUDA),--no-dev --group cuda)
+
+# Over an hour. GAMES holds the published records, outside this repository. With BATCH, 16 for example, it uses a GPU.
 study-detective-game:
-	uv run python research/detective_game/detective_game.py $(GAMES) --workers $(WORKERS)
+	$(CUDA_RUN) python research/detective_game/detective_game.py $(GAMES) --workers $(WORKERS) $(if $(BATCH),--batch $(BATCH))
+
+# Times the study with and without a GPU on made-up games, with a worker on each core. With AGREE, 2000 for example, it also
+# compares the answers of both.
+speed-detective-game:
+	$(CUDA_RUN) python research/detective_game/game_speed.py $(if $(AGREE),--agree $(AGREE))
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

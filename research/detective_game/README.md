@@ -114,6 +114,23 @@ Players are tuned, separately for each world and kind of clues, until the same a
 
 Most of it agrees. In simulated games too many rejected clues are shown again by another neighbor, least so if neighbors drift together. So neighbors in the real games seem to share tastes that the other worlds lack.
 
+## With a GPU
+
+Almost all of the time goes to playing 120 games again, 3,200 times, and asking the same questions. `device.py` plays and fits many sets of games at once, with [MLX](https://github.com/ml-explore/mlx). It is off unless you give a batch.
+
+```bash
+make speed-detective-game CUDA=1 AGREE=2000                                  # made-up games: is it faster, and are the answers the same?
+make study-detective-game CUDA=1 BATCH=16 WORKERS=8 GAMES=/outside/game/...  # the study
+```
+
+`CUDA=1` is for an Nvidia GPU on Linux, with a driver of 550.54.14 or later. That installs about 4 GB. Leave it out on a Mac.
+
+**Nobody has run it on a GPU yet**, so how much faster it is remains unknown. All of the results above come from the processor.
+
+- **The games are others than without a GPU**, though as likely. They do not depend on the batch or the number of workers.
+- **The rules are the same.** Given the same random numbers, a plain loop written for the test does exactly the same things, to the second. One detail differs from `players.py`: if two neighbors begin to show a clue in the same second, here the one in the lower seat counts as the first.
+- **The fits are the same to 1% of a standard error**, in 32 bits. Those that 32 bits may be too few for go to the processor.
+
 ## What this means for campaigns
 
 - **Fewer responses to a second exposure do not show that people tire of it.** Those who like it may simply have said yes already.
