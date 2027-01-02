@@ -56,6 +56,7 @@ class BatchOptions:
     workers: int = 1  # CPU estimators; never separate CUDA contexts
     precision: Literal["float64", "float32"] = "float64"
 
+
 def play_many(places: World, truth: Player, keys: Array, options: BatchOptions) -> list[Decisions]: ...
 
 
