@@ -1,4 +1,4 @@
-.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave study-hong-kong study-sharing clean
+.PHONY: check lint format format-md typecheck test study-repeat-people study-referrals study-death-certificates study-crash-records study-covid-contacts study-superspreading study-presymptomatic study-contact-networks study-spread study-exit-wave study-hong-kong study-sharing study-detective-game clean
 
 # Markdown formatted by `make format` / `make format-md`. `.skills/` is deliberately absent: mdformat
 # rewrites the `---` YAML frontmatter in SKILL.md files and destroys their metadata. `.claude/skills` is a
@@ -76,6 +76,10 @@ study-hong-kong:
 # Under an hour.
 study-sharing:
 	uv run python research/sharing/sharing.py
+
+# Over an hour. GAMES holds the published records, outside this repository.
+study-detective-game:
+	uv run python research/detective_game/detective_game.py $(GAMES) --workers $(WORKERS)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
