@@ -338,7 +338,7 @@ The next three studies use made-up data.
 
 ### Does it help if several neighbors show someone the same thing?
 
-[research/detective_game](research/detective_game/README.md) uses a published experiment in which 2,400 people passed clues to random neighbors. Another neighbor persuaded people, a little: they took back a rejected clue 1.46 times as often after one more neighbor showed it, where simulated games without persuasion give 1.05. A second showing seemed to work less than a first. But people with opinions of their own give nearly the same picture when every showing works alike, so the records cannot say.
+[research/detective_game](research/detective_game/README.md) uses a published experiment in which 2,400 people passed clues to random neighbors. A second showing seemed to work less than a first. But people with opinions of their own give nearly the same picture when every showing works alike, so the records cannot say. People took back a rejected clue 1.46 times as often after another neighbor showed it. That is consistent with persuasion and does not establish it, because neighbors whose tastes drift together do much the same.
 
 ### Do people need several nudges before they share something?
 
