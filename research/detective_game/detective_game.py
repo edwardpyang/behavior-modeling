@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from again import FACTS, GROUPS, SEED, Again, ask, of_side, part, repeat_batches
 from games import SIDES, Record, Seats, cases, read_games, replay, seats
-from persuade import LIKED, QUESTIONS, Answers, answer
-from players import Drift, Player, habits, like, play, portray, tune
+from persuade import QUESTIONS
+from players import Drift, Player, like, portray, tune
 from repeats import Fit, fit, match, simulate, with_worth
 
 from socialsim import rng
@@ -18,7 +19,6 @@ from socialsim.repeat import repeat
 
 GAPS = (10.0, 30.0, 90.0)  # Seconds between a first and a second showing.
 PRIVATE = (0.0, 0.5, 1.0, 1.5, 2.0)  # Variance of private opinions, which is made up.
-SEED = 1
 STEADY = "tastes stay the same"
 # Worlds in which nobody persuades anybody. How much tastes drift is made up: 1 in log odds, or 2.
 WORLDS = {
@@ -28,43 +28,6 @@ WORLDS = {
     "the whole game drifts, by 1": Drift(1.0, True),
     "the whole game drifts, by 2": Drift(2.0, True),
 }
-GROUPS = ("all", *SIDES.values())
-FACTS = (
-    "clues shown by a neighbor",
-    "share of them filed",
-    "share of those kept",
-    "share of rejected clues that another neighbor then shows",
-    "starting clues withdrawn",
-    "kept clues withdrawn",
-    "withdrawn clues shown again",
-    *(f"taken back in 100 minutes, {place} of {LIKED} by how well liked" for place in range(1, LIKED + 1)),
-)
-
-
-def of_side(linked: Array, name: str) -> Array:
-    """Say which games belong to a group."""
-    mine: Array = np.ones(linked.size, bool) if name == "all" else linked == (name == SIDES["t"])
-    return mine
-
-
-def part(places: Seats, record: Record, mine: Array) -> tuple[Seats, Record]:
-    """Return some of the games."""
-    return Seats(*(column[mine] for column in places)), Record(*(column[mine] for column in record))
-
-
-def facts(places: Seats, record: Record, found: Answers) -> list[float]:
-    """Return what anybody can count in the records, real or simulated, in the order of FACTS."""
-    habit = habits(places, record, found)
-    filed, kept = habit.filed.sum(), habit.kept.sum()
-    left = habit.leave[0].sum((1, 2))
-    rates = 100 * habit.back[0].sum(1) / habit.back[1].sum(1)
-    return [float(found.asked.sum()), filed / found.asked.sum(), kept / filed, found.again / (filed - kept), *left, habit.return_[0].sum(), *rates]
-
-
-def ask(places: Seats, record: Record) -> tuple[list[list[float]], list[float]]:
-    """Ask every question of all games and of each kind of clues, and count the facts of all games."""
-    found = [answer(*part(places, record, of_side(places.linked, name))) for name in GROUPS]
-    return [one.values.tolist() for one in found], facts(places, record, found[0])
 
 
 @dataclass(frozen=True)
@@ -80,37 +43,6 @@ class Tune:
         real = portray(places, record)
         start = like(real)._replace(drift=list(WORLDS.values())[which])
         return tune(places, real, start, lambda turn: rng.stream(SEED, turn, "tune", str(number)))
-
-
-@dataclass(frozen=True)
-class Again:
-    """Work for one repetition: play all games once more, and ask the same questions."""
-
-    places: Seats
-    players: tuple[Player, ...]
-    name: str
-
-    def __call__(self, number: int) -> tuple[list[list[float]], list[float]]:
-        sides = [of_side(self.places.linked, name) for name in GROUPS[1:]]
-        drawn = []
-        for side, (mine, player) in enumerate(zip(sides, self.players, strict=True)):
-            places = Seats(*(column[mine] for column in self.places))
-            drawn.append(play(places, player, rng.stream(SEED, number, self.name, str(side))))
-        record = together(sides, drawn)
-        return ask(self.places, record)
-
-
-def together(sides: list[Array], drawn: list[Record]) -> Record:
-    """Put the games of each side back in their places. Records of fewer episodes get more that never happened."""
-    columns = []
-    for values in zip(*drawn, strict=True):
-        most = max(value.shape[-1] for value in values)
-        wide = [np.pad(value, [(0, 0)] * (value.ndim - 1) + [(0, most - value.shape[-1])], constant_values=np.inf) for value in values]
-        whole = np.zeros((sides[0].size, *wide[0].shape[1:]), wide[0].dtype)
-        for mine, value in zip(sides, wide, strict=True):
-            whole[mine] = value
-        columns.append(whole)
-    return Record(*columns)
 
 
 @dataclass(frozen=True)
@@ -155,17 +87,18 @@ def worth(places: Seats, record: Record, copies: int, workers: int) -> dict[str,
     return {"real": {"pooled": real.worth.tolist(), "gaps": fit(taking, GAPS).worth.tolist()}, "until withdrawn": until, "worlds": worlds}
 
 
-def persuasion(places: Seats, record: Record, repetitions: dict[str, int], workers: int) -> dict[str, Any]:
-    """Ask the real games, and games of each world without persuasion."""
+def persuasion(places: Seats, record: Record, repetitions: dict[str, int], workers: int, batch: int = 0) -> dict[str, Any]:
+    """Ask the real games, and games of each world without persuasion: one set at a time, or a ``batch`` at once on a GPU."""
     players = repeat(Tune(places, record), len(WORLDS) * len(SIDES), workers)
     worlds = {}
     for which, name in enumerate(WORLDS):
         mine = tuple(players[which * len(SIDES) : (which + 1) * len(SIDES)])
-        runs = repeat(Again(places, mine, name), repetitions[name], workers)
+        work = Again(places, mine, name)
+        runs = repeat_batches(work, repetitions[name], workers, batch) if batch else repeat(work, repetitions[name], workers)
         worlds[name] = {"answers": [run[0] for run in runs], "facts": [run[1] for run in runs]}
         print(f"played: {name}", flush=True)
     real, counted = ask(places, record)
-    return {"real": real, "facts": counted, "worlds": worlds}
+    return {"real": real, "facts": counted, "worlds": worlds, "played by": "device.py" if batch else "players.py"}
 
 
 def compare(real: float, null: Array) -> dict[str, float]:
@@ -229,15 +162,20 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--drifting", type=int, default=300, help="Simulated sets of games for each world with a drift.")
     parser.add_argument("--copies", type=int, default=12, help="Simulated sets of games for each kind of private opinion, or 0 to skip.")
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--batch", type=int, default=0, help="Simulated sets of games to play at once on a GPU, or 0 for the processor.")
     parser.add_argument("--save", type=Path, help="Where to write the results as JSON.")
     args = parser.parse_args(argv)
+    if args.batch:
+        import device
+
+        device.need_gpu()
     games = list(read_games(args.folder))
     places = seats(games)
     record = replay(games, places)
     print(f"{len(games)} games, {places.neighbors.shape[0] * places.neighbors.shape[1]:,} people")
     found = {"worth": worth(places, record, args.copies, args.workers)} if args.copies else {}
     often = {name: args.repetitions if name == STEADY else args.drifting for name in WORLDS}
-    found["persuasion"] = persuasion(places, record, often, args.workers)
+    found["persuasion"] = persuasion(places, record, often, args.workers, args.batch)
     show(found)
     if args.save:
         args.save.write_text(json.dumps(found))

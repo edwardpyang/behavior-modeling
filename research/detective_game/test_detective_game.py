@@ -7,7 +7,8 @@ import detective_game
 import numpy as np
 import pytest
 import statsmodels.api as sm
-from detective_game import GROUPS, QUESTIONS, STEADY, WORLDS, ask, compare, main, of_side, part, together
+from again import GROUPS, ask, of_side, part, together
+from detective_game import QUESTIONS, STEADY, WORLDS, compare, main
 from games import LENGTH, Cases, Game, Record, Seats, cases, read_games, replay, seats
 from persuade import DELAY, LIKED, _more_now, answer, mixed, sight
 from players import Drift, Player, like, play, portray, tune

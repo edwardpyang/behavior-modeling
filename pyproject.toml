@@ -19,7 +19,15 @@ dev = [
     "pyrefly>=1.2",
     "pandas>=2.2",
     "statsmodels>=0.14.4",
+    # Runs the GPU code of research/detective_game in its tests, without a GPU on Linux.
+    "mlx[cpu]>=0.33; sys_platform == 'linux'",
+    "mlx>=0.33; sys_platform == 'darwin'",
 ]
+# For an Nvidia GPU on Linux, in place of the above: `uv run --no-dev --group cuda ...`. It needs a driver of 550.54.14 or later.
+cuda = ["mlx[cuda12]>=0.33; sys_platform == 'linux'"]
+
+[tool.uv]
+conflicts = [[{ group = "dev" }, { group = "cuda" }]]
 
 [build-system]
 requires = ["hatchling"]
