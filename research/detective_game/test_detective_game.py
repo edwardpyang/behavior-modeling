@@ -6,17 +6,27 @@ from dataclasses import replace
 import detective_game
 import numpy as np
 import pytest
-from detective_game import compare, main
-from games import LENGTH, Cases, Decisions, decisions, read_games, replay
-from persuade import DELAY, LIKED, Keeping, Player, estimate, keeping, liking, minds, part, play
-from repeats import CLOCK, LARGEST_SHAPE, SINCE, Fit, _shape, fit, showings, simulate, with_worth, world
+import statsmodels.api as sm
+from detective_game import GROUPS, QUESTIONS, STEADY, WORLDS, ask, compare, main, of_side, part, together
+from games import LENGTH, Cases, Game, Record, Seats, cases, read_games, replay, seats
+from persuade import DELAY, LIKED, _more_now, answer, mixed, sight
+from players import Drift, Player, like, play, portray, tune
+from repeats import CLOCK, LARGEST_SHAPE, SINCE, Fit, _shape, fit, showings, simulate, with_worth
 from scipy.optimize import minimize
 
 FADES = np.array([[0.02, 0.05, 0.1, 0.2, 0.3, 0.35, 0.35, 0.3, 0.2, 0.15, 0.08], [0.05, 0.4, 0.7, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1, 0.06]])
 ACTS = Fit(np.ones(3), FADES, np.linspace(0.8, 1.2, 8), 2.0, 3.0, np.ones(1), np.ones(1), 0)
-LIKES = Keeping(np.zeros(2), np.zeros(2), np.r_[0.0, np.full(8, 0.8)], np.zeros(1), np.zeros(1), (0.8, 0.4))
-RATES = np.outer(np.linspace(0.5, 1.5, LIKED), [0.3, 0.1, 0.05, 0.04, 0.03, 0.03, 0.02])
-ACTOR = Player(ACTS, LIKES, RATES)
+SLOW = np.array([0.3, 0.1, 0.05, 0.04, 0.03, 0.03, 0.02])
+ACTOR = Player(
+    ACTS,
+    (0.8, 0.4),
+    (0.0, 0.0),
+    np.r_[0.0, np.full(8, 0.8)],
+    (SLOW, np.linspace(0.5, 1.5, LIKED)),
+    (np.stack([2 * SLOW, SLOW]), np.tile(np.linspace(1.5, 0.5, LIKED), (2, 1))),
+    SLOW,
+    private=0.0,
+)
 
 
 def block(seed, drops=()):
@@ -56,42 +66,77 @@ def folder(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def places(folder):
-    return world(list(read_games(folder)))
+    return seats(list(read_games(folder)))
 
 
 def test_games_by_hand(tmp_path):
-    """Person 0 begins with clue A. 1 and 19 see it. 1 keeps it at 30 seconds, 2 rejects it and takes it back after 3 shows it."""
+    """Person 0 begins with clue A. 1 and 19 see it. 1 keeps it, withdraws it and shows it again. 2 rejects it and takes it back."""
     clue = str(np.random.default_rng(0).permutation([f"tclue_{number}" for number in range(80)])[0])
     lead, dead = "promising_leads", "dead_ends"
     drops = [(30, "t1|0", clue, lead), (40, "t2|0", clue, dead), (50, "t11|0", clue, lead), (60, "t12|0", clue, lead), (70, "t2|0", clue, lead)]
-    drops += [(80, "t1|0", clue, dead), (90, "t10|0", clue, dead), (100, "t3|0", clue, dead), (110, "t3|0", clue, lead), (480, "t0|0", clue, dead)]
-    drops += [(105, "t3|0", clue, dead), (120, "t1|0", clue, lead)]  # Rejected twice, and shown for a second time.
+    drops += [(80, "t1|0", clue, dead), (90, "t10|0", clue, dead), (100, "t3|0", clue, dead), (110, "t3|0", clue, lead), (470, "t0|0", clue, dead)]
+    drops += [(105, "t3|0", clue, dead), (120, "t1|0", clue, lead), (125, "t1|0", clue, lead), (481, "t19|0", clue, lead)]
     (tmp_path / "block_0.json").write_text(json.dumps({"dodec": block(0, drops)}))
-    linked, separate = read_games(tmp_path)
-    assert (linked.side, separate.side) == ("linked clues", "separate clues")
-    assert not linked.clustered
-    assert (len(linked.drops), len(separate.drops)) == (12, 0)
-    found = {person.split("|")[0]: shown for (person, name), shown in replay(linked).items() if name == clue}
-    assert found["t1"] == ([0], 30)
-    assert found["t19"] == ([0], np.inf)
-    assert found["t10"] == ([0, 50], np.inf)
-    # 2 sees 1, 3 and 12. Only what they showed before 2 took it up counts.
-    assert found["t2"] == ([30, 60], 70)
-    assert found["t3"] == ([70], 110)
-    assert found["t11"] == ([30], 50)
-    assert "t0" not in found
-    made = decisions([linked])
-    rows = {tuple(row[:1]): row for row in zip(made.decided, made.kept, made.back, made.seen.tolist(), strict=True) if np.isfinite(row[0])}
-    assert rows[(40.0,)] == (40, False, 70, [30, 60, 110])
-    assert rows[(90.0,)] == (90, False, np.inf, [0, 50, np.inf])
-    assert rows[(100.0,)] == (100, False, 110, [70, np.inf, np.inf])
-    assert rows[(30.0,)] == (30, True, np.inf, [0, 50, 70])
-    assert len(rows) == 6
+    games = list(read_games(tmp_path))
+    assert [game.side for game in games] == ["linked clues", "separate clues"]
+    assert not games[0].clustered
+    assert [len(game.drops) for game in games] == [14, 0]
+    places = seats(games)
+    record = replay(games, places)
+    which = sorted(f"tclue_{number}" for number in range(80)).index(clue)
+    on, off = (times[0, :, which].tolist() for times in (record.on, record.off))
+    never = np.inf
+    assert (on[0], off[0]) == ([0, never], [470, never])
+    assert (on[1], off[1]) == ([30, 120], [80, never])
+    assert (on[2], on[3], on[11], on[19]) == ([70, never], [110, never], [50, never], [never, never])
+    filed = {seat: (record.decided[0, seat, which], record.kept[0, seat, which], record.back[0, seat, which]) for seat in (1, 2, 3, 10, 11, 12)}
+    assert filed == {
+        1: (30, True, never),
+        2: (40, False, 70),
+        3: (100, False, 110),
+        10: (90, False, never),
+        11: (50, True, never),
+        12: (60, True, never),
+    }
+    assert np.isinf(record.decided[0, [0, 19], which]).all()
+    assert places.neighbors[0, 0].tolist() == [19, 1, 10]
+    assert places.far[0, 0].tolist() == [2, 9, 11, 18, 20, 20]  # Four people are two steps away, and two places are not used.
+
+    found = cases(places, record)
+    rows = {
+        person: (found.seen[row].tolist(), found.gone[row].tolist(), found.took[row])
+        for person in range(20)
+        for row in np.flatnonzero((found.person == person) & (found.clue == which))
+    }
+    assert rows[2] == ([30, 60, never], [80, never, never], 70)  # What 3 showed later does not count.
+    assert rows[10] == ([0, 50, never], [470, never, never], never)
+    assert cases(places, record, filing=True).took[np.flatnonzero((found.person == 2) & (found.clue == which))] == [40]
+
+
+def test_what_was_withdrawn_is_shown_no_more():
+    """The reviewer's example: A shows a clue from 0 to 5, and B from 10. Someone takes it up at 20."""
+    on = np.full((1, 4, 1, 1), np.inf)
+    on[0, :, 0, 0] = [0, 10, np.inf, 20]
+    off = np.full_like(on, np.inf)
+    off[0, 0] = 5
+    begins = np.array([[[True], [False], [False], [False]]])
+    others = np.array([[[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]]])
+    places = Seats(others, np.full((1, 4, 6), 4), begins, np.zeros(1, bool), np.zeros(1, bool))
+    decided = on[..., 0]
+    view = sight(places, Record(on, off, decided, np.isfinite(decided), np.full_like(decided, np.inf)))
+    assert view.ever(decided)[0, 3, 0] == 2
+    assert view.now(decided)[0, 3, 0] == 1
+    found = cases(places, Record(on, off, decided, np.isfinite(decided), np.full_like(decided, np.inf)))
+    row = np.flatnonzero(found.person == found.person.max())[0]
+    assert found.gone[row].tolist() == [5, np.inf, np.inf]
+    rows = showings(found, withdrawn=True)
+    assert (60 * rows.time.sum((1, 2)))[rows.case == row].tolist() == pytest.approx([5, 10])
+    assert rows.took[rows.case == row].tolist() == [False, True]
 
 
 def test_time_at_risk_adds_up():
     seen = np.array([[0, 100.5, np.inf], [37.2, np.inf, np.inf], [470, 475, 479]])
-    made = Cases(seen, np.array([130.25, np.inf, np.inf]), *np.zeros((5, 3), int))
+    made = Cases(seen, np.full_like(seen, np.inf), np.array([130.25, np.inf, np.inf]), *np.zeros((3, 3), int))
     rows = showings(made)
     assert (60 * rows.time.sum((1, 2))).tolist() == pytest.approx([130.25, 29.75, 442.8, 10, 5, 1])
     assert rows.turn.tolist() == [0, 1, 0, 0, 1, 2]
@@ -147,121 +192,236 @@ def test_shapes_of_gamma_distributions():
     assert _shape(np.ones(5), np.zeros(5)) == LARGEST_SHAPE
 
 
+def test_the_mixed_model_matches_a_plain_one():
+    """With hardly any spread, it is a logistic regression. With much, check that its answer solves the equations."""
+    generator = np.random.default_rng(1)
+    shape = games, people, clues = 30, 20, 40
+    spot = np.nonzero(generator.random(shape) < 0.6)
+    design = np.column_stack([np.ones(spot[0].size), generator.random(spot[0].size) < 0.4, generator.standard_normal(spot[0].size)])
+    odds = design @ np.array([0.3, 0.7, -0.5])
+    plain = generator.random(odds.size) < 1 / (1 + np.exp(-odds))
+    found = mixed(plain.astype(float), design, spot, shape)
+    known = sm.Logit(plain, design).fit(disp=0)
+    assert found.slope == pytest.approx(known.params, abs=0.01)
+    assert found.error == pytest.approx(known.bse, rel=0.06)
+    assert max(found.variances) < 0.03
+
+    person, clue = generator.normal(0, 1, (games, people)), generator.normal(0, 0.7, (games, clues))
+    odds = odds + person[spot[0], spot[1]] + clue[spot[0], spot[2]]
+    answers = (generator.random(odds.size) < 1 / (1 + np.exp(-odds))).astype(float)
+    found = mixed(answers, design, spot, shape)
+    assert found.slope == pytest.approx([0.3, 0.7, -0.5], abs=0.15)
+    # This method is known to find too little spread, which is why simulated players are tuned.
+    assert np.all((np.array(found.variances) / (1, 0.49) > 0.6) & (np.array(found.variances) / (1, 0.49) < 1.1))
+    left = answers - 1 / (1 + np.exp(-(design @ found.slope + found.person[spot[0], spot[1]] + found.clue[spot[0], spot[2]])))
+    for effects, place, variance in ((found.person, spot[1], found.variances[0]), (found.clue, spot[2], found.variances[1])):
+        total = np.zeros_like(effects)
+        np.add.at(total, (spot[0], place), left)
+        assert total == pytest.approx(effects / variance, abs=1e-3)
+
+
+def games_of(places, player, number, seed=0):
+    return [play(places, player, np.random.default_rng(seed + turn)) for turn in range(number)]
+
+
+def average(places, player, number, seed=0):
+    return np.mean([answer(places, one).values for one in games_of(places, player, number, seed)], axis=0)
+
+
 def test_persuasion_is_found_if_it_is_there_and_not_if_it_is_not(places):
-    strong = ACTOR._replace(keeps=LIKES._replace(effect=np.array([1.0, 0.5])), ratio=3.0)
-    answers = {}
-    for name, truth in (("nothing", ACTOR), ("strong", strong)):
-        made = [play(places, truth, np.random.default_rng(seed)) for seed in range(5)]
-        answers[name] = np.array([[*player.keeps.effect, changes.ratio] for player, changes in map(estimate, made)])
-    assert answers["nothing"].mean(0) == pytest.approx([0, 0, 1], abs=0.35)
-    assert answers["strong"][:, 0].mean() == pytest.approx(1, abs=0.3)
-    assert answers["strong"][:, 2].mean() == pytest.approx(3, abs=0.9)
-    assert (answers["strong"].mean(0) - answers["nothing"].mean(0) > [0.6, 0, 1]).all()
+    nothing = average(places, ACTOR, 8)
+    strong = average(places, ACTOR._replace(effect=(1.0, 0.5), ratio=3.0), 8)
+    assert nothing == pytest.approx([0, 0, 0, 0, 0, 1, 1, 1], abs=0.35)
+    assert strong[[0, 5]] == pytest.approx([1, 3], abs=0.6)
+    assert (strong - nothing)[[0, 2, 5, 6]].min() > 0.5
+    # What nobody can see does far less, though it says something about the clue.
+    assert (strong - nothing)[7] < 0.5 * (strong - nothing)[5]
 
 
-def test_speed_and_liking_can_go_together(places):
-    """Estimates of a clue rest on few people, so they show less of a correlation than there is."""
-    found = []
-    for both in (-0.9, 0.9):
-        made = [play(places, ACTOR._replace(alike=(both, both)), np.random.default_rng(seed)) for seed in range(3)]
-        found.append(np.mean([estimate(one)[0].alike for one in made], axis=0))
-    against, along = found
-    assert np.all(along - against > [0.6, 0.15])
-
-
-def test_games_to_compare_with_have_no_persuasion(places):
-    strong = ACTOR._replace(keeps=LIKES._replace(effect=np.array([1.5, 0.5])), ratio=4.0)
-    found = detective_game.persuasion("all", places, play(places, strong, np.random.default_rng(1)), 4, 2)
-    null = np.mean(found["null"], axis=0)
-    assert found["real"][0] > 1 > 0.5 > abs(null[0])
-    assert found["real"][2] > 2.5 > 1.6 > null[2]
+@pytest.mark.parametrize("shared", [True, False])
+def test_tastes_that_drift_together_can_pass_for_persuasion(places, shared):
+    drifting = average(places, ACTOR._replace(drift=Drift(3.0, shared), level=ACTOR.level * 2), 8)
+    steady = average(places, ACTOR, 8)
+    assert drifting[5] > steady[5] + 0.15
+    if shared:  # Then it also shows in people out of sight.
+        assert drifting[7] > steady[7] + 0.15
 
 
 def test_simulated_games_keep_to_the_rules(places):
     made = play(places, ACTOR, np.random.default_rng(1))
     filed = np.isfinite(made.decided)
-    assert filed.mean() > 0.3
-    assert np.all(made.seen[filed, 0] < made.decided[filed])
-    assert np.all(made.back[made.kept | ~filed] == np.inf)
+    begins = places.begins
+    assert not filed[begins].any()
+    assert filed[~begins].mean() > 0.1
+    assert np.all(made.on[begins][:, 0] == 0)
+    assert np.all(np.isinf(made.back[made.kept | ~filed]))
     changed = np.isfinite(made.back)
     assert changed.sum() > 20
     assert np.all(made.back[changed] > made.decided[changed])
-    taken = simulate(places, ACTS, np.random.default_rng(1))
-    assert np.all(np.where(np.isfinite(taken.seen), taken.seen, 0) < taken.took[:, None])
-    # Everyone begins with four clues that three neighbors see.
-    assert (taken.seen[:, 0] == 0).sum() == 24 * 20 * 4 * 3
+    # People show what they kept or took back, from that moment on, until they withdraw it. Then they may show it again.
+    assert np.array_equal(np.isfinite(made.on[..., 0]) & ~begins, made.kept | changed)
+    assert np.array_equal(made.on[made.kept][:, 0], made.decided[made.kept])
+    assert np.array_equal(made.on[changed][:, 0], made.back[changed])
+    width = made.on.shape[3]
+    over = np.isfinite(made.off)
+    assert np.all(made.off[over] > made.on[over])
+    later = np.isfinite(made.on[..., 1:])
+    assert later.sum() > 20
+    assert np.all(made.on[..., 1:][later] > made.off[..., : width - 1][later])
+    # Nobody files a clue that no neighbor showed them before.
+    first = sight(places, made).on[..., 0].min(-1)
+    assert np.all(first[filed] < made.decided[filed])
+
+
+def test_rates_are_those_that_were_asked_for(places):
+    """Count what people do without looking at how it depends on anything."""
+    fast = ACTOR._replace(
+        back=(np.full(7, 0.3), np.ones(LIKED)), leave=(np.array([np.full(7, 0.2), np.full(7, 0.1)]), np.ones((2, LIKED))), return_=np.full(7, 0.4)
+    )
+    events, minutes = np.zeros(4), np.zeros(4)
+    for made in games_of(places, fast, 6):
+        no = np.isfinite(made.decided) & ~made.kept
+        kinds = (
+            (no, made.decided, made.back),
+            (places.begins, made.on[..., 0], made.off[..., 0]),
+            (~places.begins, made.on[..., 0], made.off[..., 0]),
+            (places.begins, made.off[..., 0], made.on[..., 1]),
+        )
+        for place, (rows, begin, end) in enumerate(kinds):
+            rows = rows & np.isfinite(begin)
+            events[place] += np.isfinite(end[rows]).sum()
+            minutes[place] += (np.minimum(end[rows], LENGTH) - begin[rows]).sum() / 60
+    assert events / minutes == pytest.approx([0.3, 0.2, 0.1, 0.4], rel=0.06)
+
+
+def test_drifts_have_the_size_and_company_that_was_asked_for(places):
+    from players import _tastes
+
+    for shared, company in ((True, 1), (False, 0.5)):
+        drift = _tastes(places, Drift(1.5, shared), np.random.default_rng(1))
+        assert drift is not None
+        assert drift.std() == pytest.approx(1.5, rel=0.03)
+        other = np.take_along_axis(drift, places.neighbors[:, :, 0][:, :, None, None], axis=1)
+        assert np.corrcoef(drift.ravel(), other.ravel())[0, 1] == pytest.approx(company, abs=0.03)
+        assert np.corrcoef(drift[..., 0].ravel(), drift[..., 12].ravel())[0, 1] == pytest.approx(np.exp(-1), abs=0.05)
+    assert _tastes(places, Drift(0, True), np.random.default_rng(1)) is None
 
 
 def test_changes_of_mind_by_hand():
-    """Four people reject a clue at second 100. Two then see another neighbor at 160."""
-    seen = np.array([[0, np.inf, np.inf], [0, np.inf, np.inf], [0, 160, np.inf], [50, 160, np.inf]])
-    back = np.array([130, np.inf, 170, np.inf])
-    numbers = np.arange(4)
-    made = Decisions(seen, np.full(4, 100.0), np.zeros(4, bool), back, numbers, numbers, numbers, np.zeros(4, bool))
-    found = minds(made, np.zeros(4, int))
-    assert (found.rejected, found.shown_again, found.changed) == (4, 2, 1)
-    # Before another showing: one change after 30 seconds, and 7.5 minutes of waiting, by delay.
-    waits = np.array([4 * 5, 4 * 10, 4 * 15, 3 * 30, 60, 120, 140]) / 60
-    place = np.searchsorted(DELAY, 30) - 1
-    assert found.rates[0] == pytest.approx(np.eye(7)[place] / waits[place])
-    assert found.usual == 0  # Nobody changed their mind that late without it.
+    """Person 2 rejects every clue at 100. Another neighbor shows the first 20 from 160 to 220, and some are taken back."""
+    never, clues = np.inf, 40
+    begins = np.zeros((1, 4, clues), bool)
+    begins[0, 0] = True
+    on, off = np.full((1, 4, clues, 1), never), np.full((1, 4, clues, 1), never)
+    on[0, 0] = 0
+    on[0, 1, :20], off[0, 1, :20] = 160, 220
+    decided, back, kept = np.full((1, 4, clues), never), np.full((1, 4, clues), never), np.zeros((1, 4, clues), bool)
+    decided[0, 1, :20], kept[0, 1, :20] = 160, True
+    decided[0, 2] = 100
+    back[0, 2, :5], back[0, 2, 5:8], back[0, 2, 20:25] = 190, 250, 190
+    others = np.array([[[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]]])
+    places = Seats(others, np.full((1, 4, 6), 4), begins, np.zeros(1, bool), np.zeros(1, bool))
+    record = Record(on, off, decided, kept, back)
+    found = answer(places, record)
+    assert (found.again, found.changed) == (20, 8)
+    more = _more_now(sight(places, record), (np.zeros(2, int), np.full(2, 2), np.array([0, 30])), np.full(2, 100.0))
+    assert np.flatnonzero(more[0]).tolist() == list(range(160, 220))
+    assert not more[1].any()
 
 
-def test_the_effect_of_neighbors_matches_plain_counts():
-    """Without differences between people or clues, the log odds are those of a table."""
-    generator = np.random.default_rng(4)
-    size = 20_000
-    count = generator.integers(1, 4, size)
-    seen = np.where(np.arange(3) < count[:, None], np.c_[generator.integers(0, 2, size), np.ones((size, 2))], np.inf)
-    kept = generator.random(size) < np.array([0.5, 0.6, 0.8])[count - 1]
-    numbers = np.arange(size)
-    made = Decisions(seen, np.full(size, 30.0), kept, np.full(size, np.inf), numbers % 400, numbers // 20, numbers * 0, kept)
-    found = keeping(made._replace(decided=np.resize(np.arange(8) * 60 + 30.0, size)))
-    share = np.array([kept[count == number].mean() for number in (1, 2, 3)])
-    assert found.effect == pytest.approx(np.diff(np.log(share / (1 - share))), abs=0.02)
-    assert found.error == pytest.approx([0.035, 0.037], abs=0.004)
-    assert max(found.variances) < 0.05
-    assert np.bincount(liking(made, found)).size <= LIKED
+def test_ratios_by_hand():
+    from persuade import _ratio
+
+    parts, places = np.array([0, 0, 1]), np.array([2, 2, 2])
+    usual, extra = np.zeros((3, DELAY.size - 1)), np.zeros((3, DELAY.size - 1))
+    usual[:, 2], extra[:, 2] = [1, 3, 2], [1, 0, 1]
+    # In the first part 2 changes in 4 minutes, so half a change is expected in 1. In the second none is.
+    assert _ratio(parts, places, np.array([True, True, False]), usual, np.array([True, False, False]), extra) == pytest.approx(2)
+    assert np.isnan(_ratio(parts, places, np.zeros(3, bool), usual, np.ones(3, bool), extra))
 
 
-def test_what_no_record_shows_gets_an_enormous_error(places):
+def test_what_cannot_be_estimated_is_never_significant(places):
+    null = np.arange(99.0)
+    assert np.isnan(compare(np.nan, null)["p"])
+    assert np.isnan(compare(1.0, np.full(9, np.nan))["p"])
+    found = compare(97.5, null)
+    assert (found["p"], found["null"], found["failed"]) == (pytest.approx(0.02), 49, 0)
+    assert compare(-1, null)["p"] == 1
+    gaps = compare(200.0, np.r_[null, np.full(11, np.nan)])
+    assert gaps["p"] == pytest.approx(12 / 111)  # Failures count against the answer.
+    assert gaps["failed"] == pytest.approx(0.1)
+    # Nobody rejects anything, and no clue is seen twice.
+    made = play(places, ACTOR._replace(level=np.full(9, 50.0)), np.random.default_rng(1))
+    assert np.isnan(answer(places, made).values[5:]).all()
+    alone = made._replace(decided=np.where(np.cumsum(np.isfinite(made.decided), axis=1) == 1, made.decided, np.inf))
+    alone = alone._replace(on=np.where(places.begins[..., None], made.on, np.inf), kept=alone.kept & np.isfinite(alone.decided))
+    assert np.isnan(answer(places, alone).values[:4]).all()
+
+
+def test_tuning_finds_what_was_hidden(places):
+    """Players with other habits are moved to those of made-up real ones, and no persuasion is put into them."""
+    hidden = ACTOR._replace(variances=(1.5, 0.8), back=(2 * SLOW, ACTOR.back[1]), private=0.6, ratio=2.0)
+    real = portray(places, play(places, hidden, np.random.default_rng(5)))
+    found = tune(places, real, like(real), lambda turn: np.random.default_rng(100 + turn), rounds=6, sets=2)
+    assert (found.ratio, found.effect) == (1, (0, 0))
+    again = [portray(places, one) for one in games_of(places, found, 6, 300)]
+    assert np.mean([one.found.keeps.variances for one in again], axis=0) == pytest.approx(real.found.keeps.variances, rel=0.3)
+    for name, rel in (("kept", 0.15), ("filed", 0.15)):
+        assert np.mean([getattr(one.habits, name).sum() for one in again]) == pytest.approx(getattr(real.habits, name).sum(), rel=rel)
+    wanted, got = (
+        real.habits.back[0].sum() / real.habits.back[1].sum(),
+        np.mean([one.habits.back[0].sum() / one.habits.back[1].sum() for one in again]),
+    )
+    assert got == pytest.approx(wanted, rel=0.3)
+
+
+def test_tuning_corrects_every_rate(places):
+    """Start from players who do everything half as often as the real ones."""
+    real = portray(places, play(places, ACTOR, np.random.default_rng(5)))
+    start = like(real)
+    half = start._replace(back=(start.back[0] / 2, start.back[1]), leave=(start.leave[0] / 2, start.leave[1]), return_=start.return_ / 2)
+    found = tune(places, real, half, lambda turn: np.random.default_rng(100 + turn), rounds=3, sets=2)
+    assert np.median(found.back[0] / half.back[0]) > 1.4
+    assert np.median(found.leave[0] / half.leave[0]) > 1.4
+    assert np.median(found.return_ / half.return_) > 1.4
+
+
+def test_neighbors_are_not_out_of_sight():
+    """In groups of four who all see each other, a neighbor's neighbors are neighbors."""
+    people = [str(number) for number in range(20)]
+    near = {person: [other for other in people if other != person and int(other) // 4 == int(person) // 4] for person in people}
+    game = Game("x", "linked clues", True, near, {person: {person} for person in people}, [])
+    assert np.all(seats([game]).far == 20)
+
+
+def test_sides_are_put_back_in_their_places(places):
     made = play(places, ACTOR, np.random.default_rng(1))
-    found = keeping(made._replace(seen=np.where(np.arange(3) < 2, made.seen, np.inf)))
-    assert found.effect[1] == pytest.approx(0, abs=1e-6)
-    assert found.error[1] > 100
-    assert found.error[0] < 1
-
-
-def test_parts_are_numbered_anew(places):
-    made = play(places, ACTOR, np.random.default_rng(1))
-    half = part(made, made.linked)
-    assert half.linked.all()
-    assert half.person.max() + 1 == 12 * 20
-    assert np.array_equal(half.decided, made.decided[made.linked])
-
-
-def test_comparisons_by_hand():
-    null = np.column_stack([np.arange(99.0), np.zeros(99)])
-    first, second = compare([97.5, -1.0], null)
-    assert first["p"] == pytest.approx(0.02)
-    assert first["null"] == 49
-    assert second["p"] == 1
+    sides = [of_side(places.linked, name) for name in GROUPS[1:]]
+    parts = [part(places, made, mine)[1] for mine in sides]
+    parts[0] = parts[0]._replace(on=parts[0].on[..., :1], off=parts[0].off[..., :1])
+    back = together(sides, parts)
+    assert np.array_equal(back.decided, made.decided)
+    assert np.array_equal(back.on[sides[1]], made.on[sides[1]])
+    assert np.isinf(back.on[sides[0]][..., 1:]).all()
+    assert len(ask(places, made)[0]) == 3
 
 
 def test_command_line(tmp_path, monkeypatch, capsys):
     """These records hold no decisions, so give the command made-up ones."""
     folder = tmp_path / "games"
     folder.mkdir()
-    for seed in range(4):
+    for seed in range(6):
         (folder / f"block_{seed}.json").write_text(json.dumps({f"dodec_{seed}": block(seed)}))
-    places = world(list(read_games(folder)))
-    made, taken = play(places, ACTOR, np.random.default_rng(1)), simulate(places, ACTS, np.random.default_rng(1))
-    monkeypatch.setattr(detective_game, "decisions", lambda games: made)
-    monkeypatch.setattr(detective_game, "cases", lambda games: taken)
+    made = play(seats(list(read_games(folder))), ACTOR, np.random.default_rng(1))
+    monkeypatch.setattr(detective_game, "replay", lambda games, places: made)
     monkeypatch.setattr(detective_game, "PRIVATE", (0.0, 1.0))
-    main([str(folder), "--repetitions", "2", "--copies", "2", "--workers", "1", "--save", str(tmp_path / "found.json")])
+    monkeypatch.setattr(detective_game, "WORLDS", {name: WORLDS[name] for name in (STEADY, "the whole game drifts, by 1")})
+    monkeypatch.setattr(detective_game, "tune", lambda places, real, start, generators: start)
+    main([str(folder), "--repetitions", "3", "--drifting", "2", "--copies", "2", "--workers", "1", "--save", str(tmp_path / "found.json")])
     shown = capsys.readouterr().out
-    assert "games 8, people 160" in shown
+    assert "12 games, 240 people" in shown
     assert shown.count("private opinions") == 3
-    assert shown.count("change their mind") == 3
-    assert len(json.loads((tmp_path / "found.json").read_text())["persuasion"]["all"]["null"]) == 2
+    assert shown.count(QUESTIONS[5]) == 3
+    assert shown.count(" of 3, failed") == 24
+    found = json.loads((tmp_path / "found.json").read_text())["persuasion"]
+    assert [len(world["answers"]) for world in found["worlds"].values()] == [3, 2]

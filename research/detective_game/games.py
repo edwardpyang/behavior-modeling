@@ -1,4 +1,4 @@
-"""Read the Detective Game: who showed which clue to whom, when, and who took it up.
+"""Read the Detective Game: who showed which clue to whom and when, and what everyone did with it.
 
 The records are not in this repository, because they state no license. See the README.
 """
@@ -14,12 +14,13 @@ import numpy as np
 from socialsim.arrays import Array
 
 LENGTH = 480.0  # Seconds of play.
+SIZE = 20  # People in a game.
 LEADS = "promising_leads"
 SIDES = {"t": "linked clues", "c": "separate clues"}
 
 
 class Drop(NamedTuple):
-    """Someone moves a clue, at a second of play. ``kept`` says whether it is now among the clues that they show."""
+    """Someone moves a clue, at a second of play. ``kept`` says whether it is now among those that they show, or a dead end."""
 
     second: float
     person: str
@@ -38,21 +39,55 @@ class Game(NamedTuple):
     drops: list[Drop]
 
 
+class Seats(NamedTuple):
+    """Who sees whom, and the clues that each person began with. ``size`` is 20 people, and games are padded to equal clues.
+
+    ``neighbors``, [games, size, 3], and ``far``, [games, size, 6], name people by seat. Those who are ``far`` are two steps
+    away: what they show cannot be seen. Places that are not used hold the number ``size``.
+    """
+
+    neighbors: Array
+    far: Array
+    begins: Array
+    linked: Array
+    clustered: Array
+
+    @property
+    def exists(self) -> Array:
+        """Say which clues each game has, [games, 1, clues]."""
+        found: Array = self.begins.any(1)[:, None]
+        return found
+
+
+class Record(NamedTuple):
+    """What everyone did with every clue, [games, size, clues]. Seconds are infinite for what never happened.
+
+    ``on`` and ``off``, with another axis for episodes, say when a person began and stopped showing a clue. For clues that the
+    person did not begin with, ``decided`` is the second at which they first filed it, ``kept`` says whether as a lead, and
+    ``back`` is when they first took back one that they had rejected.
+    """
+
+    on: Array
+    off: Array
+    decided: Array
+    kept: Array
+    back: Array
+
+
 class Cases(NamedTuple):
     """One row for each person and clue that a neighbor showed them, and that they did not begin with.
 
-    ``seen``: seconds at which another neighbor began to show it, [cases, 3], or infinity. ``showing`` counts neighbors only
-    once, at the first time. ``took``: the second at which the person first took it up, or infinity. ``person``, ``clue`` and
-    ``game`` are numbers. A clue has a number of its own in each game.
+    ``seen``: seconds at which each neighbor first showed it, in order, [cases, 3], or infinity. ``gone``: when that neighbor
+    first withdrew it. ``took``: the second at which the person first took it up. ``person``, ``clue`` and ``game`` are numbers.
+    A clue has a number of its own in each game.
     """
 
     seen: Array
+    gone: Array
     took: Array
     person: Array
     clue: Array
     game: Array
-    linked: Array
-    clustered: Array
 
 
 def _second(text: str) -> float:
@@ -85,76 +120,75 @@ def _split(name: str, both: dict[str, Any]) -> Iterator[Game]:
         )
 
 
-def replay(game: Game) -> dict[tuple[str, str], tuple[list[float], float]]:
-    """Return, for each person and clue shown to them, when each neighbor first showed it, and when they took it up.
+def seats(games: list[Game]) -> Seats:
+    """Collect who sees whom, and who began with what."""
+    clues = [_clues(game) for game in games]
+    neighbors, far = np.full((len(games), SIZE, 3), SIZE), np.full((len(games), SIZE, 6), SIZE)
+    begins = np.zeros((len(games), SIZE, max(map(len, clues))), bool)
+    for place, game in enumerate(games):
+        number = {person: seat for seat, person in enumerate(game.neighbors)}
+        for person, seat in number.items():
+            near = game.neighbors[person]
+            others = {two for one in near for two in game.neighbors[one]} - {person, *near}
+            neighbors[place, seat] = [number[other] for other in near]
+            far[place, seat, : len(others)] = sorted(number[other] for other in others)
+            begins[place, seat, [clues[place][clue] for clue in game.start[person]]] = True
+    return Seats(neighbors, far, begins, np.array([game.side == SIDES["t"] for game in games]), np.array([game.clustered for game in games]))
 
-    Seconds before the start count as 0. What happens after a person took it up is left out.
-    """
-    first: dict[tuple[str, str], float] = {(person, clue): 0.0 for person, clues in game.start.items() for clue in clues}
-    for drop in game.drops:
-        if drop.kept:
-            first.setdefault((drop.person, drop.clue), max(drop.second, 0.0))
-    found = {}
-    clues = {clue for _, clue in first}
-    for person, neighbors in game.neighbors.items():
-        for clue in clues - game.start[person]:
-            took = first.get((person, clue), np.inf)
-            shown = sorted(first[other, clue] for other in neighbors if (other, clue) in first)
-            shown = [second for second in shown if second < took]
-            if shown:
-                found[person, clue] = shown, took
+
+def _clues(game: Game) -> dict[str, int]:
+    return {clue: number for number, clue in enumerate(sorted(set().union(*game.start.values())))}
+
+
+def replay(games: list[Game], places: Seats) -> Record:
+    """Go through the log of every game."""
+    shape = places.begins.shape
+    episodes: dict[tuple[int, int, int], list[list[float]]] = {}
+    decided, kept, back = np.full(shape, np.inf), np.zeros(shape, bool), np.full(shape, np.inf)
+    for spot in zip(*np.nonzero(places.begins), strict=True):
+        episodes[spot] = [[0.0, np.inf]]
+    for place, game in enumerate(games):
+        number, clues = {person: seat for seat, person in enumerate(game.neighbors)}, _clues(game)
+        for drop in game.drops:
+            if drop.second > LENGTH:
+                break
+            spot, second = (place, number[drop.person], clues[drop.clue]), max(drop.second, 0.0)
+            mine = episodes.setdefault(spot, [])
+            shown = bool(mine) and np.isinf(mine[-1][1])
+            if drop.kept and not shown:
+                mine.append([second, np.inf])
+            elif not drop.kept and shown:
+                mine[-1][1] = second
+            if places.begins[spot]:
+                continue
+            if np.isinf(decided[spot]):
+                decided[spot], kept[spot] = second, drop.kept
+            elif drop.kept and not kept[spot]:
+                back[spot] = min(back[spot], second)
+    on = np.full((*shape, max(map(len, episodes.values()))), np.inf)
+    off = on.copy()
+    for spot, mine in episodes.items():
+        for turn, (begin, end) in enumerate(mine):
+            on[*spot, turn], off[*spot, turn] = begin, end
+    return Record(on, off, decided, kept, back)
+
+
+def shown_by(others: Array, values: Array) -> Array:
+    """Return what others did with each clue, [games, size, clues, others, ...], from values by person, and infinity for nobody."""
+    padded = np.concatenate([values, np.full_like(values[:, :1], np.inf)], axis=1)
+    found: Array = np.moveaxis(padded[np.arange(len(values))[:, None, None], others], 2, 3)
     return found
 
 
-class Decisions(NamedTuple):
-    """One row for each person and clue that a neighbor showed them, and that they did not begin with.
-
-    ``seen`` is as in ``Cases``, and goes on after the decision. ``decided``: the second at which they first filed the clue, or
-    infinity. ``kept``: whether they then kept it, and not put it among the dead ends. ``back``: the second at which they
-    changed their mind about a clue that they had rejected, or infinity.
-    """
-
-    seen: Array
-    decided: Array
-    kept: Array
-    back: Array
-    person: Array
-    clue: Array
-    game: Array
-    linked: Array
-
-
-def decisions(games: list[Game]) -> Decisions:
-    """List what everyone first did with each clue that they were shown."""
-    rows, people, clues = [], {}, {}
-    for number, game in enumerate(games):
-        shows = {(person, clue): 0.0 for person, held in game.start.items() for clue in held}
-        filed: dict[tuple[str, str], list[Drop]] = {}
-        for drop in game.drops:
-            filed.setdefault((drop.person, drop.clue), []).append(drop)
-            if drop.kept:
-                shows.setdefault((drop.person, drop.clue), max(drop.second, 0.0))
-        for person, neighbors in sorted(game.neighbors.items()):
-            for clue in sorted({clue for _, clue in shows} - game.start[person]):
-                seen = sorted(shows[other, clue] for other in neighbors if (other, clue) in shows)
-                own = [drop for drop in filed.get((person, clue), []) if drop.second <= LENGTH]
-                if not seen or (own and own[0].second <= seen[0]):
-                    continue
-                decided, kept = (own[0].second, own[0].kept) if own else (np.inf, False)
-                back = next((drop.second for drop in own if drop.kept), np.inf) if own and not kept else np.inf
-                who = people.setdefault((number, person), len(people))
-                what = clues.setdefault((number, clue), len(clues))
-                rows.append((seen + [np.inf] * (3 - len(seen)), decided, kept, back, who, what, number, game.side == SIDES["t"]))
-    return Decisions(*(np.array(column) for column in zip(*rows, strict=True)))
-
-
-def cases(games: list[Game]) -> Cases:
-    """Put the cases of all games together."""
-    rows, people, clues = [], {}, {}
-    for number, game in enumerate(games):
-        for (person, clue), (shown, took) in sorted(replay(game).items()):
-            who = people.setdefault((number, person), len(people))
-            what = clues.setdefault((number, clue), len(clues))
-            rows.append((shown + [np.inf] * (3 - len(shown)), took, who, what, number, game.side == SIDES["t"], game.clustered))
-    seen, took, person, clue, place, linked, clustered = (np.array(column) for column in zip(*rows, strict=True))
-    return Cases(seen, took, person, clue, place, linked, clustered)
+def cases(places: Seats, record: Record, filing: bool = False) -> Cases:
+    """List everything that a neighbor showed to someone before they took it up. With ``filing``, a dead end counts as well."""
+    took = np.where(places.begins, 0.0, record.decided if filing else record.on[..., 0])
+    seen, gone = (shown_by(places.neighbors, times[..., 0]) for times in (record.on, record.off))
+    seen = np.where(seen < took[..., None], seen, np.inf)
+    order = np.argsort(seen, axis=3, kind="stable")
+    seen, gone = np.take_along_axis(seen, order, 3), np.take_along_axis(gone, order, 3)
+    picked = np.nonzero(np.isfinite(seen[..., 0]) & ~places.begins)
+    game, person, clue = picked
+    _, size, clues = took.shape
+    people, things = (np.unique(number, return_inverse=True)[1] for number in (game * size + person, game * clues + clue))
+    return Cases(seen[picked], np.where(np.isfinite(seen[picked]), gone[picked], np.inf), took[picked], people, things, game)

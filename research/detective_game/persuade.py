@@ -1,249 +1,241 @@
-"""Do more neighbors who show a clue persuade people? Two questions that do not depend on how fast people act.
+"""Do people follow more neighbors who show a clue? What the records, real or simulated, say about it.
 
-- Of the people who file a clue, do more keep it if two or three neighbors show it at that moment, and not one?
-- Of the people who have rejected a clue, do more change their mind after another neighbor shows it?
+- Of the people who file a clue, do more keep it if two or three neighbors show it, and not one?
+- Of the people who have rejected a clue, do more take it back after another neighbor shows it?
+
+Each question is asked about neighbors who have *ever* shown the clue, and about those who show it *now*. It is also asked
+about people two seats away, whose clues cannot be seen. They cannot persuade anybody directly.
 """
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import numpy as np
-from games import LENGTH, Cases, Decisions
-from repeats import CLOCK, SINCE, Fit, World, fit
-from scipy import sparse, stats
-from scipy.sparse.linalg import splu
-from scipy.special import expit, logit
+from games import LENGTH, Record, Seats, shown_by
+from repeats import CLOCK
+from scipy.special import expit
 
 from socialsim.arrays import Array
 
-DELAY = np.array([0, 5, 15, 30, 60, 120, 240, LENGTH])  # Seconds since a clue was rejected.
-LIKED = 5  # Clues and people are sorted into so many equal parts, by how likely the person was to keep the clue.
-ROUNDS, INNER, PROBES, CLOSE = 60, 25, 60, 1e-3
+DELAY = np.array([0, 5, 15, 30, 60, 120, 240, LENGTH])  # Seconds since a clue was rejected, shown or withdrawn.
+LIKED = 5  # Pairs of a person and a clue are sorted into so many equal parts, by how likely the person was to keep it.
+ROUNDS, CLOSE = 200, 3e-5
+LEAP, LEAST = 5.0, 1e-4  # The most by which a variance changes in one step, and the least it can be.
 FAINT = 1e-6  # Lets a level that no record shows stay at 0, with an enormous error, and changes nothing else.
+QUESTIONS = (
+    "keep: 2 or more ever showed it",
+    "keep: 3 ever showed it, against 2",
+    "keep: 2 or more show it now",
+    "keep: 3 show it now, against 2",
+    "keep: someone out of sight showed it",
+    "take back: another ever showed it",
+    "take back: more show it now",
+    "take back: only someone out of sight showed it",
+)
 
 
-class Keeping(NamedTuple):
-    """Log odds of keeping a clue. ``effect``, [2]: two neighbors or more against one, and three against two, with ``error``.
+class Mixed(NamedTuple):
+    """A logistic model with normal effects of people, [games, size], and of clues, [games, clues], and their variances."""
 
-    ``other`` holds the level of each minute, and the change if the clue was there from the start. ``person`` and ``clue`` are
-    effects from normal distributions with these variances.
-    """
-
-    effect: Array
+    slope: Array
     error: Array
-    other: Array
     person: Array
     clue: Array
     variances: tuple[float, float]
 
 
-def _showing(made: Decisions, at: Array) -> Array:
-    """Return how many neighbors showed each clue just before these seconds."""
-    count: Array = (made.seen < at[:, None]).sum(1)
-    return count
+def mixed(answer: Array, design: Array, spot: tuple[Array, Array, Array], shape: tuple[int, int, int]) -> Mixed:
+    """Fit by Laplace's approximation. ``spot`` holds the game, person and clue of each row. No pair has two rows.
 
+    People and clues belong to one game each, so each game is solved on its own: first its clues, and then its people.
+    """
+    (games, people, clues), (game, person, clue) = shape, spot
+    of_person, of_clue, width = game * people + person, game * clues + clue, design.shape[1]
+    pair = of_person * clues + clue
+    used = np.bincount(of_clue, minlength=games * clues).reshape(games, clues) > 0
+    slope, by_person, by_clue = np.zeros(width), np.zeros((games, people)), np.zeros((games, clues))
+    variances, error, before = np.array([1.0, 0.5]), np.zeros(width), (np.zeros(2), np.zeros(2))
 
-def _design(made: Decisions, mine: Array) -> Array:
-    count = _showing(made, made.decided)[mine]
-    minute = np.minimum(made.decided[mine] // 60, CLOCK.size - 2).astype(int)
-    return np.column_stack([count >= 2, count >= 3, made.seen[mine, 0] == 0, np.eye(CLOCK.size - 1)[minute]]).astype(float)
+    def add(where: Array, values: Array, size: int) -> Array:
+        columns = [np.bincount(where, column, minlength=games * size) for column in values.T]
+        return np.stack(columns, axis=-1).reshape(games, size, -1)
 
-
-def keeping(made: Decisions) -> Keeping:
-    """Compare people who file a clue, with effects of each person and clue. By Laplace's approximation."""
-    mine = np.isfinite(made.decided)
-    design, kept = _design(made, mine), made.kept[mine].astype(float)
-    people, clues = int(made.person.max()) + 1, int(made.clue.max()) + 1
-    rows, fixed = np.arange(kept.size), design.shape[1]
-    size = fixed + people + clues
-    ones = np.ones(kept.size)
-    effects = [sparse.csr_matrix((ones, (rows, who[mine])), (kept.size, number)) for who, number in ((made.person, people), (made.clue, clues))]
-    both = sparse.hstack([sparse.csr_matrix(design), *effects]).tocsc()
-    at, parts = np.zeros(size), (slice(fixed, fixed + people), slice(fixed + people, None))
-    variances = (1.0, 0.5)
-    signs = np.random.default_rng(1).choice([-1.0, 1.0], (size, PROBES))  # To estimate the diagonal of an inverse.
-    solver = None
-    for _ in range(ROUNDS):
-        penalty = np.r_[np.full(fixed, FAINT), np.full(people, 1 / variances[0]), np.full(clues, 1 / variances[1])]
-        for _ in range(INNER):
-            chance = expit(both @ at)
-            curved = both.T @ both.multiply((chance * (1 - chance))[:, None]) + sparse.diags(penalty)
-            solver = splu(curved.tocsc())
-            step = solver.solve(both.T @ (kept - chance) - penalty * at)
-            at = at + step
-            if np.abs(step).max() < 1e-6:
-                break
-        assert solver is not None
-        spread = (signs * solver.solve(signs)).mean(1)
-        new = tuple(float(np.mean(at[part] ** 2 + spread[part])) for part in parts)
-        close = max(abs(one - other) for one, other in zip(new, variances, strict=True)) < CLOSE
-        variances = (new[0], new[1])
-        if close:
+    for step in range(ROUNDS):
+        chance = expit(design @ slope + by_person[game, person] + by_clue[game, clue])
+        weight, left = chance * (1 - chance), (answer - chance)[:, None]
+        heavy = design * weight[:, None]
+        cross = np.bincount(pair, weight, minlength=games * people * clues).reshape(shape)
+        on_person, on_clue = add(of_person, heavy, people), add(of_clue, heavy, clues)
+        of_clues = cross.sum(1) + 1 / variances[1]
+        pull = design.T @ left[:, 0] - FAINT * slope
+        pull_person = add(of_person, left, people)[..., 0] - by_person / variances[0]
+        pull_clue = add(of_clue, left, clues)[..., 0] - by_clue / variances[1]
+        # Without the clues.
+        share = cross / of_clues[:, None]
+        inner = -share @ cross.swapaxes(1, 2)
+        inner[:, np.arange(people), np.arange(people)] += cross.sum(2) + 1 / variances[0]
+        side = on_person - share @ on_clue
+        rest = heavy.T @ design + FAINT * np.eye(width) - np.einsum("gci,gcj,gc->ij", on_clue, on_clue, 1 / of_clues, optimize=True)
+        pull_person = pull_person - np.einsum("gpc,gc->gp", share, pull_clue)
+        pull = pull - np.einsum("gci,gc->i", on_clue, pull_clue / of_clues)
+        # Without the people.
+        inverse = np.linalg.inv(inner)
+        solved = inverse @ side
+        spread = np.linalg.inv(rest - np.einsum("gpi,gpj->ij", side, solved))
+        move = spread @ (pull - np.einsum("gpi,gp->i", solved, pull_person))
+        move_person = np.einsum("gpq,gq->gp", inverse, pull_person) - solved @ move
+        move_clue = (pull_clue - on_clue @ move - np.einsum("gpc,gp->gc", cross, move_person)) / of_clues
+        slope, by_person, by_clue = slope + move, by_person + move_person, by_clue + move_clue
+        error = np.sqrt(np.diag(spread))
+        if step < 3:
+            continue
+        around = np.einsum("gpp->gp", inverse) + np.einsum("gpi,ij,gpj->gp", solved, spread, solved, optimize=True)
+        bent = on_clue - cross.swapaxes(1, 2) @ solved
+        through = np.einsum("gci,ij,gcj->gc", bent, spread, bent, optimize=True) + np.einsum("gpc,gpc->gc", cross, inverse @ cross)
+        new = np.array([np.mean(by_person**2 + around), np.mean((by_clue**2 + 1 / of_clues + through / of_clues**2)[used])])
+        miss = new / variances - 1
+        settled = (np.abs(miss) < CLOSE) | ((variances <= LEAST) & (miss < 0))
+        if settled.all() and np.abs(move).max() < 10 * CLOSE:
             break
-    assert solver is not None
-    error = np.sqrt(np.diag(solver.solve(np.eye(size, fixed))[:fixed]))
-    return Keeping(at[:2], error[:2], at[2:fixed], at[parts[0]], at[parts[1]], variances)
+        # The usual step goes to ``new``. It creeps if a spread is small, so go to where the last two misses point, if they do.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            pace = (miss - before[1]) / (variances - before[0])
+            aim = np.where(pace < 0, variances - miss / pace, new)
+        before = variances, miss
+        variances = np.clip(aim, np.maximum(variances / LEAP, LEAST), variances * LEAP)
+    return Mixed(slope, error, by_person, by_clue, (float(variances[0]), float(variances[1])))
 
 
-class Minds(NamedTuple):
-    """Changes of mind after another neighbor shows a rejected clue, against what the delay alone would give."""
+class Sight(NamedTuple):
+    """What everyone could see of each clue, [games, size, clues, ...]: episodes of each neighbor, and first times out of sight."""
 
-    rejected: int
-    shown_again: int
+    on: Array
+    off: Array
+    far: Array
+
+    def ever(self, at: Array) -> Array:
+        """Count the neighbors who had shown each clue before these seconds."""
+        count: Array = (self.on[..., 0] < at[..., None]).sum(-1)
+        return count
+
+    def now(self, at: Array) -> Array:
+        """Count the neighbors who were showing each clue just before these seconds."""
+        when = at[..., None, None]
+        count: Array = ((self.on < when) & (when <= self.off)).any(-1).sum(-1)
+        return count
+
+
+class Answers(NamedTuple):
+    """``values`` answers each of QUESTIONS: log odds, and then ratios. What cannot be estimated is NaN.
+
+    ``asked``: pairs of a person and a clue that a neighbor showed them first. ``liked``: the part of each pair, from 0 to
+    LIKED - 1. ``keeps`` is the first model. ``again`` and ``changed`` count rejected clues that another neighbor then showed,
+    and those that were taken back after that.
+    """
+
+    values: Array
+    errors: Array
+    asked: Array
+    liked: Array
+    keeps: Mixed
+    again: int
     changed: int
-    usual: float
-    rates: Array
-
-    @property
-    def ratio(self) -> float:
-        """How many times as often people change their mind."""
-        return self.changed / self.usual
 
 
-def _times(begin: Array, end: Array, rejected: Array) -> Array:
-    """Return the minutes between two moments, by delay since the rejection, [rows, DELAY]."""
-    low = np.maximum((begin - rejected)[:, None], DELAY[:-1])
-    minutes: Array = np.clip(np.minimum((end - rejected)[:, None], DELAY[1:]) - low, 0, None) / 60
+def sight(places: Seats, record: Record) -> Sight:
+    """Look at a record through the eyes of each person."""
+    return Sight(shown_by(places.neighbors, record.on), shown_by(places.neighbors, record.off), shown_by(places.far, record.on[..., 0]))
+
+
+def delays(begin: Array, end: Array, origin: Array) -> Array:
+    """Return the minutes between two moments, by delay since another, [rows, DELAY]."""
+    low = np.maximum((begin - origin)[:, None], DELAY[:-1])
+    minutes: Array = np.clip(np.minimum((end - origin)[:, None], DELAY[1:]) - low, 0, None) / 60
     return minutes
 
 
-def minds(made: Decisions, liked: Array) -> Minds:
-    """Compare changes of mind after another showing with those of others, as long after their rejection and as well liked."""
-    no = np.isfinite(made.decided) & ~made.kept
-    seen, rejected, back, part = made.seen[no], made.decided[no], made.back[no], liked[no]
-    again = np.where(seen > rejected[:, None], seen, np.inf).min(1)
-    end = np.minimum(back, LENGTH)
-    changes = back <= LENGTH
-    place = np.clip(np.searchsorted(DELAY, end - rejected, side="left") - 1, 0, DELAY.size - 2)
-    first, later = changes & (back <= again), changes & (back > again)
-    usual_time = np.zeros((LIKED, DELAY.size - 1))
-    np.add.at(usual_time, part, _times(rejected, np.minimum(end, again), rejected))
-    counts = np.zeros_like(usual_time)
-    np.add.at(counts, (part[first], place[first]), 1)
-    rates = counts / np.maximum(usual_time, 1e-9)
-    shown = again < end
-    usual = (rates[part[shown]] * _times(again[shown], end[shown], rejected[shown])).sum()
-    return Minds(int(no.sum()), int(shown.sum()), int(later.sum()), float(usual), rates)
+def delay_of(moment: Array, origin: Array) -> Array:
+    """Return the interval of DELAY in which a moment lies."""
+    place: Array = np.clip(np.searchsorted(DELAY, moment - origin, side="left") - 1, 0, DELAY.size - 2)
+    return place
 
 
-def liking(made: Decisions, found: Keeping) -> Array:
-    """Sort people and clues into equal parts by how likely the person was to keep the clue, [rows]."""
-    score = found.person[made.person] + found.clue[made.clue]
-    part: Array = np.searchsorted(np.quantile(score, np.arange(1, LIKED) / LIKED), score)
-    return part
+def _ratio(part: Array, place: Array, usual: Array, usual_time: Array, other: Array, other_time: Array) -> float:
+    """Divide events in one state by those that the rates in the usual state would give. NaN if they would give none."""
+    size = LIKED * (DELAY.size - 1)
+    cell = part * (DELAY.size - 1) + place
+    time, later = (np.stack([np.bincount(part, minutes, LIKED) for minutes in times.T], axis=1).ravel() for times in (usual_time, other_time))
+    count = np.bincount(cell[usual], minlength=size)
+    expected = float((count / np.maximum(time, 1e-9) * later)[time > 0].sum())
+    return float(other.sum() / expected) if expected > 0 else np.nan
 
 
-class Player(NamedTuple):
-    """How simulated people act. ``looks`` is the speed of filing. ``keeps`` and ``rates`` are as estimated.
-
-    ``alike``: the correlation between how fast a person files and how much they keep, and the same for clues.
-    """
-
-    looks: Fit
-    keeps: Keeping
-    rates: Array
-    ratio: float = 1.0
-    alike: tuple[float, float] = (0.0, 0.0)
-    silent: float = 0.0
+def _more_now(view: Sight, rows: tuple[Array, ...], rejected: Array) -> Array:
+    """Say, for each second of play, whether more neighbors show a clue than when it was rejected, [rows, seconds]."""
+    seconds = int(LENGTH)
+    change = np.zeros((rejected.size, seconds + 1), np.int8)
+    for times, sign in ((view.on, 1), (view.off, -1)):
+        mine = times[rows].reshape(rejected.size, times.shape[3] * times.shape[4])
+        row, column = np.nonzero(mine < LENGTH)
+        np.add.at(change, (row, np.ceil(mine[row, column]).astype(int)), sign)
+    more: Array = np.cumsum(change, axis=1)[:, :seconds] > (view.now(_whole(rows, rejected, view))[rows])[:, None]
+    return more
 
 
-def estimate(made: Decisions) -> tuple[Player, Minds]:
-    """Estimate everything from real or simulated games."""
-    speed = fit(filing(made))
-    keeps = keeping(made)
-    changes = minds(made, liking(made, keeps))
-    alike = tuple(float(np.corrcoef(np.log(one), other)[0, 1]) for one, other in ((speed.person, keeps.person), (speed.clue, keeps.clue)))
-    return Player(speed, keeps, changes.rates, changes.ratio, (alike[0], alike[1])), changes
+def _whole(rows: tuple[Array, ...], values: Array, view: Sight) -> Array:
+    """Put values of some rows back in their places."""
+    found = np.full(view.far.shape[:3], -1.0)
+    found[rows] = values
+    return found
 
 
-def filing(made: Decisions) -> Cases:
-    """Return the cases in which filing a clue, either way, counts as taking it up."""
-    ends = made.decided
-    seen = np.where(made.seen < ends[:, None], made.seen, np.inf)
-    return Cases(seen, ends, made.person, made.clue, made.game, made.linked, made.linked)
-
-
-def play(places: World, truth: Player, generator: np.random.Generator) -> Decisions:
-    """Play the games again, second by second, with people who file, keep and take back clues as ``truth`` says.
-
-    ``silent`` is the chance that someone who would reject a clue leaves it where it is. They look at it again when another
-    neighbor shows it, and have the same opinion of their own.
-    """
-    shape = places.begins.shape
-    games, people, clues = shape
-    looks, keeps = truth.looks, truth.keeps
-    speed, likes = np.ones((1, 1, 1)), np.zeros((1, 1, 1))
-    of_people = (looks.eager, keeps.variances[0], truth.alike[0], (games, people, 1))
-    of_clues = (looks.appeal, keeps.variances[1], truth.alike[1], (games, 1, clues))
-    for spread, variance, alike, size in (of_people, of_clues):
-        common, own = generator.standard_normal((2, *size))
-        speed = speed * stats.gamma.ppf(stats.norm.cdf(common), spread, scale=1 / spread)
-        likes = likes + variance**0.5 * (alike * common + (1 - alike**2) ** 0.5 * own)
-    part = np.searchsorted(np.quantile(likes, np.arange(1, LIKED) / LIKED), likes)
-    opinion = logit(generator.random(shape))  # Keeps the clue if this is below the log odds.
-    exists = np.broadcast_to(places.begins.any(1)[:, None, :], shape) & ~places.begins
-    shows = np.where(places.begins, 0.0, np.inf)
-    decided, back, kept = np.full(shape, np.inf), np.full(shape, np.inf), np.zeros(shape, bool)
-    passed = np.zeros(shape, int)  # Neighbors who showed it when the person last left it where it was.
-    seen = np.sort(np.moveaxis(shows[np.arange(games)[:, None, None], places.neighbors], 2, 3), axis=3)
-    interval = np.clip(np.searchsorted(SINCE, np.arange(LENGTH) + 0.5) - 1, 0, SINCE.size - 2)
-    pause = np.clip(np.searchsorted(DELAY, np.arange(LENGTH) + 0.5) - 1, 0, DELAY.size - 2)
-    for second in range(int(LENGTH)):
-        rate = np.zeros(shape)
-        for turn in range(seen.shape[3]):
-            place = np.nonzero((seen[..., turn] <= second) & (passed <= turn))
-            at = seen[..., turn][place]
-            rate[place] += looks.worth[turn] * looks.fades[(at > 0).astype(int), interval[(second - at).astype(int)]]
-        rate *= speed * looks.clock[second // 60] / 60
-        rate[np.isfinite(decided) | ~exists] = 0
-        new = np.nonzero(generator.random(shape) < -np.expm1(-rate))
-        count = (seen[new] <= second).sum(1)
-        odds = likes[new[0], new[1], new[2]] + keeps.other[1 + second // 60] + keeps.other[0] * (seen[new][:, 0] == 0)
-        odds = odds + keeps.effect[0] * (count >= 2) + keeps.effect[1] * (count >= 3)
-        yes = opinion[new] < odds
-        says = yes | (generator.random(yes.size) >= truth.silent)
-        passed[tuple(axis[~says] for axis in new)] = count[~says]
-        said = tuple(axis[says] for axis in new)
-        now = second + generator.random(said[0].size)
-        decided[said], kept[said] = now, yes[says]
-        shows[said] = np.where(yes[says], now, np.inf)
-        # People who rejected a clue before this second can change their mind.
-        no = np.nonzero((decided < second) & ~kept & np.isinf(back))
-        again = np.any((seen[no] > decided[no][:, None]) & (seen[no] <= second), axis=1)
-        turns = truth.rates[part[no], pause[(second - decided[no]).astype(int)]] * np.where(again, truth.ratio, 1) / 60
-        changes = generator.random(turns.size) < -np.expm1(-turns)
-        which = tuple(axis[changes] for axis in no)
-        back[which] = second + generator.random(which[0].size)
-        shows[which] = back[which]
-        touched = np.unique(np.r_[said[0][yes[says]], which[0]])
-        if touched.size:
-            seen[touched] = np.sort(np.moveaxis(shows[touched[:, None, None], places.neighbors[touched]], 2, 3), axis=3)
-    picked = np.nonzero(exists & np.isfinite(seen[..., 0]) & (seen[..., 0] < decided))
-    game, person, clue = picked
-    return Decisions(
-        seen[picked],
-        decided[picked],
-        kept[picked],
-        back[picked],
-        np.unique(game * people + person, return_inverse=True)[1],
-        np.unique(game * clues + clue, return_inverse=True)[1],
-        game,
-        places.linked[game],
+def answer(places: Seats, record: Record) -> Answers:
+    """Ask every question."""
+    view, shape = sight(places, record), places.begins.shape
+    first = view.on[..., 0].min(-1)
+    asked = np.isfinite(first) & ~places.begins & places.exists & (first < record.decided)
+    filed = asked & np.isfinite(record.decided)
+    spot = np.nonzero(filed)
+    decided, kept = record.decided[spot], record.kept[spot].astype(float)
+    minute = np.eye(CLOCK.size - 1)[np.minimum(decided // 60, CLOCK.size - 2).astype(int)]
+    others = np.column_stack([first[spot] == 0, minute])
+    ever, now = view.ever(record.decided)[spot], view.now(record.decided)[spot]
+    hidden = (view.far < record.decided[..., None]).any(-1)[spot]
+    keeps = mixed(kept, np.column_stack([ever >= 2, ever >= 3, others]).astype(float), spot, shape)
+    seen = now > 0  # A few people file a clue that has just gone.
+    showing = mixed(
+        kept[seen], np.column_stack([now >= 2, now >= 3, others])[seen].astype(float), (spot[0][seen], spot[1][seen], spot[2][seen]), shape
     )
+    placebo = mixed(kept, np.column_stack([hidden, ever >= 2, ever >= 3, others]).astype(float), spot, shape)
 
+    likes = keeps.person[:, :, None] + keeps.clue[:, None]
+    liked = np.searchsorted(np.quantile(likes[asked], np.arange(1, LIKED) / LIKED), likes)
+    rows = np.nonzero(filed & ~record.kept)
+    part, rejected, back = liked[rows], record.decided[rows], record.back[rows]
+    end, changes = np.minimum(back, LENGTH), np.isfinite(back)
+    place = delay_of(end, rejected)
+    firsts, unseen = view.on[..., 0][rows], view.far[rows]
+    again = np.where(firsts > rejected[:, None], firsts, np.inf).min(1)
+    out = np.where(unseen > rejected[:, None], unseen, np.inf).min(1)
+    usual_time, other_time = delays(rejected, np.minimum(end, again), rejected), delays(np.minimum(again, end), end, rejected)
+    taken = changes & (back > again)
+    by_ever = _ratio(part, place, changes & ~taken, usual_time, taken, other_time)
+    # Out of sight, and only until another neighbor shows it.
+    until = np.minimum(end, again)
+    alone = delays(rejected, np.minimum(until, out), rejected)
+    by_far = _ratio(part, place, changes & (back <= np.minimum(again, out)), alone, changes & ~taken & (back > out), usual_time - alone)
 
-def tune(places: World, real: Player, generators: Callable[[int], np.random.Generator], rounds: int = 4) -> Player:
-    """Change spreads and correlations until the fit finds those of the real games. It finds too little otherwise."""
-    truth = real
-    for number in range(rounds):
-        found = estimate(play(places, truth, generators(number)))[0]
-        one, other = (have * want / got for have, want, got in zip(truth.keeps.variances, real.keeps.variances, found.keeps.variances, strict=True))
-        alike = [float(np.clip(have + want - got, -0.95, 0.95)) for have, want, got in zip(truth.alike, real.alike, found.alike, strict=True)]
-        truth = truth._replace(keeps=truth.keeps._replace(variances=(one, other)), alike=(alike[0], alike[1]))
-    return truth
+    more = _more_now(view, rows, rejected)
+    whole = np.arange(int(LENGTH))
+    time = np.clip(np.minimum(end[:, None], whole + 1) - np.maximum(rejected[:, None], whole), 0, None) / 60
+    column = np.clip(np.searchsorted(DELAY, whole + 0.5 - rejected[:, None], side="left") - 1, 0, DELAY.size - 2)
+    cell = np.arange(rejected.size)[:, None] * (DELAY.size - 1) + column
+    sizes = (rejected.size, DELAY.size - 1)
+    now_time = np.bincount(cell[more], time[more], minlength=sizes[0] * sizes[1]).reshape(sizes)
+    less_time = np.bincount(cell[~more], time[~more], minlength=sizes[0] * sizes[1]).reshape(sizes)
+    at_back = more[np.arange(rejected.size), np.minimum(end, LENGTH - 1).astype(int)]
+    by_now = _ratio(part, place, changes & ~at_back, less_time, changes & at_back, now_time)
 
-
-def part(made: Decisions, mine: Array) -> Decisions:
-    """Return some of the decisions, with people and clues numbered anew."""
-    picked = Decisions(*(column[mine] for column in made))
-    return picked._replace(person=np.unique(picked.person, return_inverse=True)[1], clue=np.unique(picked.clue, return_inverse=True)[1])
+    values = np.r_[keeps.slope[:2], showing.slope[:2], placebo.slope[0], by_ever, by_now, by_far]
+    errors = np.r_[keeps.error[:2], showing.error[:2], placebo.error[0]]
+    values[:5][errors > 1 / FAINT**0.25] = np.nan  # Nothing in the record speaks to it.
+    return Answers(values, errors, asked, liked, keeps, int((again < end).sum()), int(taken.sum()))

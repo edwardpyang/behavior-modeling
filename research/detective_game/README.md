@@ -4,6 +4,8 @@ In the [Detective Game](https://arxiv.org/abs/2010.02188) (James Houghton, 2020)
 
 So each clue spreads from person to person like a post that is shared, and [the made-up study of sharing](../sharing/README.md) says what to beware of: people who differ look like repeats that work less, or more.
 
+> **Being revised (2027-01-01).** A review found faults in the part about persuasion, and the code has changed since the numbers below were made. Do not rely on them until this note is gone.
+
 ## Result
 
 **Another neighbor persuades people, a little.** Judged against 200 sets of simulated games in which neighbors do not persuade:

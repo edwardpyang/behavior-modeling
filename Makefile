@@ -79,7 +79,7 @@ study-sharing:
 
 # Over an hour. GAMES holds the published records, outside this repository.
 study-detective-game:
-	uv run python research/detective_game/detective_game.py $(GAMES)
+	uv run python research/detective_game/detective_game.py $(GAMES) --workers $(WORKERS)
 
 clean:
 	find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
-from games import LENGTH, Cases, Game
+from games import LENGTH, Cases, Record, Seats, cases, shown_by
 from scipy.optimize import root_scalar
 from scipy.special import digamma
 
@@ -60,8 +60,8 @@ class Fit:
     steps: int
 
 
-def showings(cases: Cases, gaps: tuple[float, ...] = ()) -> Showings:
-    """List every showing and the time that the person then had to take the clue up. See ``fit`` for ``gaps``."""
+def showings(cases: Cases, gaps: tuple[float, ...] = (), withdrawn: bool = False) -> Showings:
+    """List every showing and the time that the person then had to take the clue up. See ``fit`` for the options."""
     ends = np.minimum(cases.took, LENGTH)
     case, turn = np.nonzero(cases.seen < ends[:, None])
     at, end = cases.seen[case, turn], ends[case]
@@ -69,8 +69,9 @@ def showings(cases: Cases, gaps: tuple[float, ...] = ()) -> Showings:
         part = np.searchsorted(gaps, at - cases.seen[case, 0], side="right")
         turn = np.where(turn == 1, 1 + part, np.where(turn == 2, 2 + len(gaps), 0))
     begins = np.maximum((at[:, None] + SINCE[:-1])[:, :, None], CLOCK[:-1])
-    stops = np.minimum(np.minimum((at[:, None] + SINCE[1:])[:, :, None], CLOCK[1:]), end[:, None, None])
-    took = cases.took[case] <= LENGTH
+    last = np.minimum(end, cases.gone[case, np.nonzero(cases.seen < ends[:, None])[1]]) if withdrawn else end
+    stops = np.minimum(np.minimum((at[:, None] + SINCE[1:])[:, :, None], CLOCK[1:]), last[:, None, None])
+    took = (cases.took[case] <= LENGTH) & (last >= end)
     return Showings(
         np.clip(stops - begins, 0, None) / 60,
         case,
@@ -92,25 +93,24 @@ def _shape(mean: Array, log_mean: Array) -> float:
     return LARGEST_SHAPE if slope(LARGEST_SHAPE) > 0 else float(root_scalar(slope, bracket=(1e-3, LARGEST_SHAPE)).root)
 
 
-def fit(cases: Cases, start: Fit | None = None, gaps: tuple[float, ...] = ()) -> Fit:
+def fit(cases: Cases, gaps: tuple[float, ...] = (), withdrawn: bool = False, tolerance: float = TOLERANCE) -> Fit:
     """Estimate everything together, by going round until nothing changes.
 
     Each taking up is shared among the showings that could have caused it. People and clues get gamma distributions, so one
     who was asked about few clues counts less. Treating the two as independent is an approximation: the README tests it.
-    ``gaps`` are seconds that split second showings by how soon after the first they came, each part with its own worth.
+    ``gaps`` are seconds that split second showings by how soon after the first they came, each part with its own worth. With
+    ``withdrawn``, a showing has no effect after that neighbor withdraws the clue. Otherwise it goes on.
     """
-    rows = showings(cases, gaps)
+    rows = showings(cases, gaps, withdrawn)
     kinds = SHOWINGS + len(gaps)
     people, clues = int(cases.person.max()) + 1, int(cases.clue.max()) + 1
     person_of, clue_of = cases.person[rows.case], cases.clue[rows.case]
     happened = np.flatnonzero(rows.took)
     event = rows.case[happened]
-    taken = cases.took <= LENGTH
+    taken = np.unique(event)
     by_person, by_clue = np.bincount(cases.person[taken], minlength=people), np.bincount(cases.clue[taken], minlength=clues)
     worth, fades, clock = np.ones(kinds), np.full((2, SINCE.size - 1), 0.2), np.ones(CLOCK.size - 1)
     person, clue, eager, appeal = np.ones(people), np.ones(clues), 2.0, 2.0
-    if start is not None:
-        worth, fades, clock, eager, appeal = start.worth, start.fades, start.clock, start.eager, start.appeal
     steps = 0
     for steps in range(1, STEPS + 1):
         before = worth
@@ -145,42 +145,13 @@ def fit(cases: Cases, start: Fit | None = None, gaps: tuple[float, ...] = ()) ->
                 person, eager = mean, _shape(mean, log_mean)
             else:
                 clue, appeal = mean, _shape(mean, log_mean)
-        if np.abs(worth - before).max() < TOLERANCE and steps > 20:
+        if np.abs(worth - before).max() < tolerance and steps > 20:
             break
     return Fit(worth, fades, clock, eager, appeal, person, clue, steps)
 
 
-def choose(cases: Cases, mine: Array) -> Cases:
-    """Return some of the cases, with people and clues numbered anew."""
-    picked = Cases(*(column[mine] for column in cases))
-    return picked._replace(person=np.unique(picked.person, return_inverse=True)[1], clue=np.unique(picked.clue, return_inverse=True)[1])
-
-
-class World(NamedTuple):
-    """Who sees whom in all games, and the clues that each person began with, [games, 20, clues]."""
-
-    neighbors: Array
-    begins: Array
-    linked: Array
-    clustered: Array
-
-
-def world(games: list[Game]) -> World:
-    """Collect what simulated games need."""
-    people = [list(game.neighbors) for game in games]
-    clues = [sorted(set().union(*game.start.values())) for game in games]
-    most = max(map(len, clues))
-    begins = np.zeros((len(games), 20, most), bool)
-    neighbors = np.zeros((len(games), 20, 3), int)
-    for place, game in enumerate(games):
-        for number, person in enumerate(people[place]):
-            neighbors[place, number] = [people[place].index(other) for other in game.neighbors[person]]
-            begins[place, number, [clues[place].index(clue) for clue in game.start[person]]] = True
-    return World(neighbors, begins, np.array([game.side == "linked clues" for game in games]), np.array([game.clustered for game in games]))
-
-
-def simulate(places: World, truth: Fit, generator: np.random.Generator, private: float = 0.0) -> Cases:
-    """Play all games again, second by second, with people who act as ``truth`` says.
+def simulate(places: Seats, truth: Fit, generator: np.random.Generator, private: float = 0.0) -> Cases:
+    """Play all games again, second by second, with people who act as ``truth`` says and never withdraw a clue.
 
     People and clues get new effects from its distributions. ``private`` is the variance of how much each person likes each
     clue for reasons of their own, which the fit does not know about.
@@ -189,11 +160,8 @@ def simulate(places: World, truth: Fit, generator: np.random.Generator, private:
     effect = generator.gamma(truth.eager, 1 / truth.eager, (games, people, 1)) * generator.gamma(truth.appeal, 1 / truth.appeal, (games, 1, clues))
     if private:
         effect = effect * generator.gamma(1 / private, private, (games, people, clues))
-    exists = places.begins.any(1)[:, None, :]
     took = np.where(places.begins, 0.0, np.inf)
-    seen = np.full((games, people, clues, SHOWINGS), np.inf)
-    others = took[np.arange(games)[:, None, None], places.neighbors]  # [games, 20, 3, clues]
-    seen[...] = np.sort(np.moveaxis(others, 2, 3), axis=3)
+    seen = np.sort(shown_by(places.neighbors, took), axis=3)
     interval = np.clip(np.searchsorted(SINCE, np.arange(LENGTH) + 0.5) - 1, 0, SINCE.size - 2)
     for second in range(int(LENGTH)):
         rate = np.zeros(took.shape)
@@ -203,24 +171,12 @@ def simulate(places: World, truth: Fit, generator: np.random.Generator, private:
             since = interval[(second - at).astype(int)]
             rate[place] += truth.worth[turn] * truth.fades[(at > 0).astype(int), since]
         rate *= effect * truth.clock[second // 60] / 60
-        new = np.nonzero((generator.random(took.shape) < -np.expm1(-rate)) & np.isinf(took) & exists)
+        new = np.nonzero((generator.random(took.shape) < -np.expm1(-rate)) & np.isinf(took) & places.exists)
         took[new] = second + generator.random(new[0].size)
-        if new[0].size:
-            touched = np.unique(new[0])
-            others = took[touched[:, None, None], places.neighbors[touched]]
-            seen[touched] = np.sort(np.moveaxis(others, 2, 3), axis=3)
-    seen = np.where(seen < took[..., None], seen, np.inf)
-    game, person, clue = np.nonzero(np.isfinite(seen[..., 0]) & ~places.begins)
-    picked = (game, person, clue)
-    return Cases(
-        seen[picked],
-        took[picked],
-        np.unique(game * people + person, return_inverse=True)[1],
-        np.unique(game * clues + clue, return_inverse=True)[1],
-        game,
-        places.linked[game],
-        places.clustered[game],
-    )
+        touched = np.unique(new[0])
+        seen[touched] = np.sort(shown_by(places.neighbors[touched], took[touched]), axis=3)
+    never = np.full((*took.shape, 1), np.inf)
+    return cases(places, Record(took[..., None], never, took, np.isfinite(took), never[..., 0]))
 
 
 def with_worth(fitted: Fit, second: float, third: float) -> Fit:
@@ -228,7 +184,7 @@ def with_worth(fitted: Fit, second: float, third: float) -> Fit:
     return replace(fitted, worth=np.array([1.0, second, third]))
 
 
-def match(places: World, real: Fit, private: float, generators: Callable[[int], np.random.Generator], rounds: int = 6) -> Fit:
+def match(places: Seats, real: Fit, private: float, generators: Callable[[int], np.random.Generator], rounds: int = 6) -> Fit:
     """Find a world in which every showing works alike and people have private opinions, and that looks like the real one.
 
     Each round plays the games, fits them, and moves what the fit gets wrong towards the real estimates.
