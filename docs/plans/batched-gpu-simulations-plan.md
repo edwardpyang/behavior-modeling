@@ -1,169 +1,153 @@
-# Batch independent Monte Carlo simulations on a GPU
+# Play and score many simulated sets of games on a GPU
 
-**Status:** 📋 Not started (2027-01-01). Planning only. Benchmark the NumPy implementation first; no GPU dependency or release is approved by this plan.
+**Status:** 📋 Not started (2027-01-02). Rewritten after [PR #17](https://github.com/edwardpyang/behavior-modeling/pull/17) was merged and its code was measured. Milestones 1 and 2 are worth doing now. The others wait for the test in "When to build".
 
-_Original status: 📋 Not started (2027-01-01)._
+_Original status: 📋 Not started (2027-01-01). The first version moved only the simulation to a GPU, compared four runtimes, and was written against an earlier version of PR #17._
 
 ## Goal
 
-Determine whether executing many independent Monte Carlo repetitions together on one GPU reduces the time to a scored study, not just the time in a draw. Preserve the model, statistical checks and reproducibility of the current Python implementation.
+Cut the time of a whole study of the [Detective Game](../../research/detective_game/README.md), not the time of one draw. Most of that time goes to `Again`: play 120 games once more, and ask the same questions, 3,200 times.
 
 ## Scope
 
-- Complement [PR #6](https://github.com/edwardpyang/behavior-modeling/pull/6), which accelerates a single sparse contact history. This plan accelerates the repetition dimension and does not depend on PR #6 being implemented or merged. Reuse its proposed optional Rust/PyO3 extension and CUDA ownership conventions if they exist; do not create two production native packages or two GPU runtimes.
-- Use a synthetic Detective Game workload based on [PR #17](https://github.com/edwardpyang/behavior-modeling/pull/17) as the first target: many small, time-dependent games in each repetition, followed by CPU fits. The plan can be merged independently of that PR. Reconcile its current interfaces and model with the merged or accepted reference before implementation. No published game records, derived private results, or causal claims are needed.
-- Compare the same model on serial NumPy, the existing multicore Python runner, a batched CPU implementation and a batched GPU implementation. Pilot a dense tensor approach with JAX as an optional research prototype, and evaluate CubeCL and cudarc as Rust/CUDA candidates. Choose at most one production GPU stack on measured results; Rust is a candidate, not a prerequisite for the experiment.
-- Initially accelerate generation only. Retain CPU estimation, observation, scoring, exact expectations and summaries. Consider GPU fitting in a separate plan only if measured costs justify it. No change to the model, definitions of exposure, null hypotheses or inference; resolve correctness issues in the reference separately before qualifying an accelerated version.
-- Keep Python-only installation, imports and existing behavior with NumPy and SciPy. No automatic GPU selection, generic compiler for arbitrary Python callables, multi-GPU scheduler, or GPU dependency in the root environment. No migration of all existing studies.
+**In:** `Again`, both `play` and the fits of `mixed` that score it. First on the processor, then, if it is worth it, on a GPU with [MLX](https://github.com/ml-explore/mlx), which runs the same Python code on Apple and on Nvidia hardware.
+
+**Out:**
+
+- `Worth`, `Match` and `Tune`. They repeat 72, 5 and 10 times. `Match` and `Tune` also go round by round, each depending on the last.
+- `Experiment`, `run_outbreaks`, `Epidemic` and every public signature. One study does not show what a general interface needs.
+- Rust, CubeCL, cudarc and JAX. They come back only if MLX passes milestone 3 on speed and then fails for another reason. [PR #6](https://github.com/edwardpyang/behavior-modeling/pull/6) is a separate question, and neither plan waits for the other.
+- A new runtime dependency. `socialsim` needs only NumPy and SciPy, and so does the study without a GPU.
+
+### What was measured
+
+The merged code at `c90d488`, on one ARM Cortex-A78 core with one BLAS thread. Medians of three to five runs, in the shape of the experiment: 120 games, 20 people, up to 78 clues, 480 seconds.
+
+| Work for one repetition |   Play |  Score | Most that faster play alone can give |
+| ----------------------- | -----: | -----: | -----------------------------------: |
+| `Again`                 | 1.32 s | 1.64 s |                                 1.8× |
+| `Worth`                 | 4.24 s | 6.96 s |                                 1.6× |
+
+- **Play alone is not enough.** Scoring stays, so even free play falls short of 2×.
+- **Three quarters of the scoring is `mixed`.** With that and `play` gone, about 0.41 s is left, so the limit becomes 7×. Inverting its small matrices takes only about 4% of the scoring. Most of the rest adds up rows by person and by clue.
+- **Batches do not help the processor.** One set takes 1.35 s to play alone and 1.65 s in a batch of eight, and 0.81 s against 0.96 s for one `answer`. The arrays are already large enough that calling NumPy costs little, and larger ones fit its caches less well.
+- **Adding up rows with a sparse matrix does help.** One `answer` fell from 0.81 to 0.63 s, and in the one set compared, every answer was the same to the last digit.
+- **32 bits are enough for the fits.** In 12 simulated sets, `mixed` with every array and sum in 32 bits settled in all 36 fits, and no coefficient moved by more than 0.05% of its standard error. The ratios moved by up to 0.0001. So a GPU without 64-bit numbers will do.
+
+### What a GPU could give
+
+These are estimates, not measurements. `play` keeps about 100 bytes for each of 187,200 pairs of a person and a clue and touches them 480 times, which is 9 GB a set. The fits touch about 4 GB. Both are limited by memory, so assume 60% of the published bandwidth: 410 GB/s for an M2 Max and 960 GB/s for an RTX 5080. What is left runs on eight cores, which are either as fast as the one measured or 2.5 times as fast. That factor is a guess.
+
+|                                  | Eight cores alone | M2 Max GPU | RTX 5080 |
+| -------------------------------- | ----------------: | ---------: | -------: |
+| Play only, gain over eight cores |                1× |   1.3–1.5× | 1.5–1.7× |
+| Play and fits, the same          |                1× |   2.0–3.6× | 3.5–5.0× |
+| Play and fits, all 3,200 sets    |          8–20 min |    4–6 min |  2–4 min |
+
+The RTX 5080 has 2.3 times the bandwidth of the M2 Max and about four times its arithmetic. So it should be two to four times as fast on the device, but only 1.4 to 1.7 times as fast for the whole study.
+
+### When to build
+
+Milestones 1 and 2 are small and stand alone. Go on to milestone 3 only if one of these holds after them:
+
+- the study still takes more than 30 minutes on every core of the machine it runs on, or
+- a planned study needs at least ten times as many sets, and is named here.
+
+By the estimates above the present study will not pass. It would save minutes.
 
 ## Architecture
 
-The first implementation is private and study-specific. Extract a small reusable batch boundary only after at least one real workload warrants it; general integration into `Experiment` or `run_outbreaks` is not part of the first release.
-
 ```text
-research/detective_game/benchmark_batches.py        NEW  synthetic fixtures, phase timings, benchmark
-research/detective_game/batched.py                  NEW  fixed-shape reference and adapter
-research/detective_game/detective_game.py           MOD  explicit experimental batch selection
-research/detective_game/test_batched.py             NEW  independent oracle, parity and failure tests
-src/socialsim/_batch.py                            NEW  private bounded repetition iterator if justified
-tests/test_batch.py                                 NEW  ordering, keys, and bounded work tests
-native/{Cargo.toml,pyproject.toml,src/...}           NEW/MOD only if Rust candidate qualifies; reuse PR #6
-native/tests/                                       NEW/MOD native invariants and replay if selected
-research/detective_game/README.md                    MOD  measured results and limits
-docs/design.md, README.md, Makefile                 MOD  optional support and checks if released
-docs/plans/batched-gpu-simulations-plan.md           MOD  decisions, measurements and dated status
+research/detective_game/persuade.py                MOD  milestone 2: faster sums in `mixed`
+research/detective_game/speed.py                   NEW  milestone 1: times each part on made-up games
+research/detective_game/device.py                  NEW  milestone 4: `play` and `mixed` for a batch, with MLX
+research/detective_game/detective_game.py          MOD  milestone 4: `--device`, off by default
+research/detective_game/test_device.py             NEW  milestone 4
+research/detective_game/README.md                  MOD  how long it takes, and on what
+pyproject.toml                                     MOD  milestone 4: an optional group for MLX
 ```
 
-### What changes, and what stays unchanged
+The probe of milestone 3 is a scratch file in `.tmp/`, run with `uv run --with`.
 
-- `repeat.repeat(work, repetitions, workers)` currently calls one complete repetition at a time and returns results in order. Its process pool gives each worker the callable once. `Experiment.run` calls it once, and `run_outbreaks` calls it once. Neither caller nor signature changes in this plan.
-- At PR #17 head `f7f7baa`, `detective_game.py` calls `repeat` three times: the null test (`Again`), parameter matching (`Match`) and exposure-worth analysis (`Worth`). `Again` calls `play` then `estimate`; `Worth` calls `simulate` then two `fit` calls. These are the two candidate call sites. `Match` and `tune` run adaptive rounds whose next parameters depend on the preceding fit; leave those loops on CPU initially. The scalar functions and their existing callers stay valid.
-- `play` and `simulate` keep arrays of people, clues and neighbors, advance 480 seconds in order, and use variable-length `nonzero` selections. A batched kernel should replace those selections with masked fixed-shape updates, not try to execute an arbitrary Python callback on the device. The three neighbor histories can be gathered and sorted with a fixed-width operation.
-- Each repetition must own all of its state. In particular, `play` currently computes preference quintiles across the games and clues **within one repetition**. Batch over repetitions without pooling those quantiles or normalizations across repetitions; do not partition games unless every repetition-level operation is first computed exactly. Games may advance concurrently after those quantities are established. Apply masks for padded clues, initial holdings and eligible pairs exactly as in the accepted scalar model.
-- Preserve synchronous tick semantics: gather the old state, generate decisions from that state, apply the updates, then expose the new state to the next tick. No within-tick cascades unless the accepted model explicitly implements them. Keep all ticks for a batch on device, not a round trip per second.
+**What runs where.** The device plays a batch of sets and fits the nine models of each: three for all games, and three for each kind of clues. The processor does the rest of `answer` and `facts`, which needs quantiles, counts and lists of varying length. One process owns the device, and the others get plain NumPy arrays.
+
+**What changes shape.** `play` keeps lists of the showings that can still act. On the device these become one cell for each neighbor of each pair, with the second it began and what it is worth, and a mask. Clues are padded to the most in any game, as `Seats.exists` has it already. Episodes of showing and withdrawing get a fixed number of places, and a set that needs more fails by name.
+
+**What stays within one set.** `play` and `answer` sort clues into fifths by quantiles over *all* games of a side. A batch must never pool sets for that.
 
 ## Public interfaces
 
-No existing public signatures change. A proposed experimental study-specific interface, not an export from `socialsim`; the CLI and the adapter remain private until the gates pass:
+None change. Inside the study:
 
 ```python
 @dataclass(frozen=True)
-class BatchOptions:
-    backend: Literal["numpy", "cuda"]
-    batch_size: int = 16
-    device: int = 0
-    max_device_bytes: int = 4 * 1024**3
-    workers: int = 1  # CPU estimators; never separate CUDA contexts
-    precision: Literal["float64", "float32"] = "float64"
+class Batch:
+    """Work for some repetitions of one world: what ``Again`` returns for each of them, in order."""
+
+    places: Seats
+    players: tuple[Player, ...]
+    name: str
+
+    def __call__(self, numbers: Array) -> list[tuple[list[list[float]], list[float]]]: ...
 
 
-def play_many(places: World, truth: Player, keys: Array, options: BatchOptions) -> list[Decisions]: ...
+def play_many(places: Seats, player: Player, keys: Array) -> Record: ...
 
 
-def simulate_many(places: World, truth: Fit, keys: Array, options: BatchOptions, *, private: float = 0.0) -> list[Cases]: ...
-
-
-def batches(repetitions: int, batch_size: int) -> Iterator[tuple[int, ...]]: ...
+def mixed_many(answer: Array, design: Array, used: Array) -> Mixed: ...
 ```
 
-Extending the study CLI with an explicit backend and batch size is sufficient for the pilot. The scalar path remains the default and uses the original generator. The batched NumPy path is a separate versioned implementation, not a replacement for saved scalar draws. Set `workers` for the CPU fitting pool only. The owner process alone constructs the optional backend and uploads immutable parameters; settings contain no live driver context, native handles or executors.
+Every field of the `Record` and of `Mixed` gets a first axis of sets, `[sets, games, people, clues, ...]`. `keys` is `[sets]`, 64-bit. `answer` and `used` are `[sets, games, people, clues]`, and `design` has one more axis of columns. `persuade.answer` gets an optional argument for fits made elsewhere, so there is one version of everything that stays on the processor.
 
-For B repetitions, G games, P players, C clues and K neighbors, inputs are `neighbors[G,P,K]` (int64), `begins[G,P,C]` (bool), `linked[G]` and `clustered[G]` (bool), fitted parameter arrays and `keys[B,2]` (uint64, little-endian 128-bit keys). Dynamic state is `[B,G,P,C]` (times, flags, random effects) and `seen[B,G,P,C,K]` (times). K is three in the Detective Game. Validate shapes, finite parameters, neighbor IDs, allocation sizes and noncontiguous host inputs at the boundary. Timestamp sentinels and dtype conversion must preserve ordering and validity.
-
-Return one owned, canonical `Decisions` or `Cases` per repetition, with the same fields, local person/clue numbering and masks as the reference. Transfer packed valid rows or bounded dense arrays once per batch, whichever measures better. Never combine different repetitions into one fitted dataset. CPU fitting receives owned host arrays, not device pointers. Release or reuse a slot only after the transfer and all consumers are done.
-
-### Randomness and replay
-
-- Derive each 128-bit repetition key from `rng.stream(seed, repetition, component, scope).bytes(16)`, not the number of batches, worker identity, or device index. Preserve the named `Again` condition scope. In PR #17, `Worth` actually uses `str(which)` as scope and `Match` uses `str(number)`; both are positional. Give the new optional path immutable, unique world IDs (for example, an explicitly named equal-worth/private-variance cell versus the fitted-worth cell), independent of tuple order or display label. Pin the IDs in the manifest and use copy number and world ID for `Worth`; group batches by fixed world and parameters. Do not change the default scalar generator or its consumption. This is a new, versioned seed mapping, not a promise of bitwise compatibility with old draws. Reject duplicate IDs unless an intentionally shared stream is explicitly requested; preserve the empty scope in common-random-number comparisons. Paired condition outcomes are not independent.
-- Calibration remains on the CPU. The replay guarantee for the optional path initially holds conditional on the same fixed calibrated truth, its checksum and stable world ID. The existing positional `Match` can change those truths after insertion or reordering; either freeze and look up calibration results by stable ID, or introduce a separately versioned named calibration path (including round IDs) and test it before claiming whole-study reorder invariance. Never claim the old positional calibration is reorder-invariant. Test insertion, removal and reordering of unrelated conditions at fixed truth, not only batch permutations.
-- Specify and pin a versioned counter/key mapping scoped by the logical repetition key, purpose and the coordinates actually needed by that variate. Shared latent effects must stay shared, rather than drawing a fresh person or clue effect for every person-clue pair. The Detective Game's scalar code defines these domains; reconcile them with the accepted reference before coding:
-  - Repetition and game: independent game roots within each repetition, subject to the reference's repetition-level preference quantile calculation.
-  - Repetition, game and person: one speed/liking effect per person in `play`, reused across all clues; one person susceptibility/acceptance factor in `simulate`. Reuse the same common standard normal for the correlated speed and preference effects and generate a distinct residual normal.
-  - Repetition, game and clue: one speed/liking effect per clue, reused across all people; analogous clue factor in `simulate`. The person and clue streams have distinct purposes.
-  - Repetition, game, person and clue: the private opinion/heterogeneity draw, shared over ticks where the reference keeps it fixed.
-  - Repetition, game, person, clue, tick and purpose: separate decision, reconsideration, within-tick-time and other event draws, as applicable in the reference.
-- For rejection-based random variates, give each logical coordinate its own counter stream so a variable number of retries cannot perturb other coordinates. Validate the distribution transforms, including gamma draws and the correlated effects in `play`. Check collisions, overflow, and high-bit keys. Do not allocate random tensors for all 480 ticks.
-- Require exact replay for any supported batch size, execution order, worker count and unrelated added condition at the same fixed calibrated truth and scope **within the same pinned backend, precision and hardware configuration**. Cross-backend comparisons require distributional equivalence, not bitwise equality with the existing NumPy scalar draws; publish separate backend and algorithm versions in the run manifest. For deterministic test kernels inject small fixed random inputs and compare state transitions exactly where arithmetic permits.
-- Keep parameter-dependent reductions and sorting deterministic. Use 64-bit/reference precision initially; explicitly evaluate lower precision as a distinct candidate with tail-probability, boundary and numerical checks. Do not silently use a different precision or fast math to meet speed goals.
+**Random numbers.** The key of a set comes from `rng.stream(SEED, number, name, str(side))`, the same four names as now, and is then split by purpose and second. So a set does not depend on the size of its batch, its place in it, or the other worlds. The draws differ from those of the processor. Results from the two are never mixed in one world, and each is saved with the name of what drew it.
 
 ## Implementation order
 
-At every milestone update this plan's dated status, retain the original status, record commands and every failure and skip by name, and stop on failed checks. Run the affected random-stream and multiprocessing tests separately before the full `make check`.
+Each milestone ends in `make check` and an updated status here.
 
-### 1. Freeze the benchmark and establish the ceiling
-
-Build a synthetic fixture matching the shape of PR #17, with no need for its external records: 120 games, 20 players, 80 unique clues per game, four starting clues per player, three neighbors, 480 steps; use both clustered and non-clustered neighbor layouts and linked/separate labels. Fix synthetic parameters from documented test fixtures, not a fit to unpublished records. Include the null and a specified non-null for correctness.
-
-Measure NumPy serial and the existing process runner with one, two, and four allocated physical cores. Time setup and calibration, draws, conversion/compaction, fitting (`fit`, `keeping`, `minds`), scoring, and the full study or repeat phase, separately. Do not sum CPU worker times as a wall-time profile. Report the full study and the fixed-calibration repeated phase, with its setup included once. For each of `Again` and `Worth`, separately measure the fastest eligible CPU scoring-only critical path on prepared in-memory host records with generation removed, the same core budget and no replay-specific disk, conversion or transfer overhead. Include unavoidable fitting, scoring and output costs. This gives an optimistic generation-only speedup bound: current fastest eligible total wall time divided by the ideal scoring-only wall time (for an entirely serial run, Amdahl's ceiling is 1/(1 - f), where f is the generation fraction). Separately time a realistic replay and transfer path including copies and overlap; it is an empirical scenario, not a hard ceiling, since GPU staging might eliminate or hide some replay costs. Stop release work on a target only if the optimistic bound, with timing uncertainty, cannot reach its own end-to-end gate. If fitting dominates, document that separate problem rather than assuming a GPU draw will solve it; keep work on the other target if its bound permits. Run `make check`.
-
-### 2. Prove the batch algorithm on CPU
-
-Implement an independent tiny scalar step oracle driven by fixed random inputs, and a masked batched NumPy reference. Keep the scalar implementation untouched. Match the accepted model's tick order, clipping, missing timestamps, active/withdrawn exposure definition and all eligibility rules. Contrast one batch with separate batches, split tails and permuted repetition IDs. Check values before and after packing; the same keys produce the same records independent of batch boundaries. Run a statistical agreement suite with the scalar CPU reference and verify estimator failures are counted. Benchmark the batched CPU implementation alongside the process runner; it may be the best solution by itself. Run `make check`.
-
-### 3. Prototype GPU execution and choose a candidate
-
-Implement only a representative fixed-shape kernel and full tick loop in isolated, opt-in scratch experiments. Compare:
-
-- JAX: compiled fixed-shape control flow and a vectorized repetition dimension. Make the benchmark dtype explicit, include compile and device transfers, and synchronize the measured result.
-- Rust / CubeCL: CUDA compute kernels in the shared optional extension architecture.
-- Rust / cudarc: explicit CUDA context, device buffers and kernels. Reuse the same mathematical operations and supplied test vectors as the other candidates.
-
-Include an explicit hybrid staging variant if the latent transforms are difficult or slow on GPU: generate the person/clue effects, correlated gamma inverse-CDF transforms and fixed preference strata on CPU using the versioned keys, then transfer the bounded latent arrays to a GPU tick loop and score back on CPU. Compare the same stochastic law and include latent generation, transfers, memory and synchronization in the benchmark.
-
-Where PR #6 already selected a viable runtime, test that first and retain it if it also meets this plan's requirements; a competing prototype is only a benchmark. Compare output validation, ease of preserving random streams, kernel launches, memory, precision, deployment and synchronized end-to-end time on a target NVIDIA GPU (e.g. RTX 5080). Verify installed toolchain/device support; an unbuildable prototype cannot qualify. Choose at most one production runtime, or none, and record the decision. Run `make check`.
-
-### 4. Add bounded execution and CPU scoring
-
-Keep immutable inputs resident on the GPU and process chunks of repetitions as memory allows. A single float64 state tensor for B=16 and the primary shape takes 23.4 MiB; the three-neighbor tensor takes 70.3 MiB, before masks, temporary arrays, RNG and host copies. Measure peak live and reserved device memory; never assume the whole 2,000-repetition run fits. Preflight against the smaller of the configured budget and available device memory; choose explicit batch sizes before timing. Permit an incomplete final batch and return nothing for zero repetitions. Fail explicitly on OOM or invalid output, with an actionable retry using a smaller batch and the same logical keys; no silent fallback, dropped IDs or results averaged across partial runs.
-
-Start with one GPU-owner process, no concurrent CUDA owners, and a serial CPU scorer. Add bounded overlap only after profiling: start spawn-based CPU workers before CUDA initialization, keep at most two batches in flight (or fewer under the host memory cap), pass host-only records to estimators, and put each result back by logical repetition ID. Count no-estimate results separately from infrastructure failures; the latter fail the run with the failed IDs. One failed repetition may not become an extreme p-value. Compare against serial scoring and test fresh-process startup, cancellation, cleanup and recovery with a timeout. Preserve default CPU-only runs and manifests. Run `make check`.
-
-### 5. Run statistical and performance gates
-
-Compare the selected backend against the fastest validated CPU implementation on the same machine and resource budget. Run the full checks below on actual hardware, including the synthetic null and alternative, sparse or undefined estimator cases, precision, and an unchanged CPU pipeline. Recalculate the optimistic bound for each target once its CPU baseline improves. Apply separate correctness, memory and speed gates to `Again` and `Worth`. If one fails, retain its scalar path and continue the other only if it independently qualifies; stop if neither can qualify. If estimation rather than generation now dominates, record the measured bottleneck and propose a separate optimization. Run `make check`.
-
-### 6. Decide and document
-
-Publish a rerunnable synthetic benchmark, supported environment, measured memory/time and a separate CPU-batch/GPU go/no-go decision for each target. Report the actual end-to-end study with the selected mixed paths, not an extrapolation from accelerated draws. If qualified, document explicit selection, installation and feature limits; verify clean Python-only installation and optional native checks where applicable. Do not expose a general GPU backend for `Experiment` or `run_outbreaks` until a second distinct workload passes its own end-to-end gate and proves the abstraction useful. If neither qualifies, retain findings without adding runtime dependencies. Run `make check`.
+1. **Measure on the machines that would run it.** `speed.py` times `play`, `mixed` and the rest of `answer` on made-up games, alone and with a worker on *every* physical core, at one BLAS thread each. Run it on the M2 Max and on the desktop, and put the results here in place of the estimates.
+1. **Make the processor faster.** Add up rows in `mixed` with a sparse matrix. Saved results must not change by a digit, and `test_the_mixed_model_matches_a_plain_one` must still pass. Do not batch. Then apply "When to build". **Stop here unless it passes.**
+1. **Probe MLX, for two days at most.** One scratch file with the 480 seconds of `play` and the steps of `mixed`, in 32 bits, for batches of 1, 8, 32 and 128 sets. The same file runs on both machines. Count compiling and copying, and wait for the device before reading the clock. The small inversions may need their own code, see "Assumptions". Together with the rest of `answer` on every core, the whole of `Again` must take at most half as long as milestone 2 on the same machine. **Stop if it does not.** A machine that fails is dropped, and the other can go on.
+1. **Build `device.py`** and pass the tests below.
+1. **Decide.** Run the whole study both ways on one machine. Release it, off by default, if it takes at most half as long and the answers agree. If not, keep the findings here and remove the code.
 
 ## Testing strategy
 
-### Correctness and statistical parity
+Matching the *distributions* of two programs is expensive. To show that a chance near 0.005 agrees within 0.002, with 90% power, takes about 27,000 sets from each, and one near 0.05 within 0.005 takes about 41,000. That is 22 to 34 hours of one core for each world, for a study of 2.6 in all. So compare the two on **the same random numbers** wherever possible, and leave only the numbers themselves to statistics.
 
-- Deterministic oracle: tiny independent loop with hand-driven decisions, exact timestamps at bin boundaries, simultaneous decisions, initially held clues, first/second/third exposures, every relevant withdrawal/re-exposure transition in the accepted model, end-of-game censoring, and no reachable clues. Verify no cross-game or cross-repetition propagation. Test masking and stable numbering for variable rows and padded inputs.
-- RNG: deterministic replay for B=1, 7, 16, non-divisible tails and shuffled IDs; insert, remove and reorder unrelated conditions at fixed calibrated truth and add workers. Verify distinct streams between copies and preserve explicitly paired common random numbers. Test zero/high-bit keys, named scope invariance and pinned RNG reference vectors. Beyond replay and marginal uniform/gamma laws, verify person effects are shared across clues and clue effects across people, their specified within-effect speed/liking correlation, and private effects' independence where the reference requires it. With predeclared margins and independent seeds test cross-repetition and cross-game covariance of latent draws and complete-repetition summaries, and batch-position/tail effects (including adjacent lanes and different batch sizes). Account for repetition-level reductions when judging game outcomes; they need not be marginally independent. Use intentionally shared-stream and broadcast-bug fixtures to prove the checks can detect incorrect dependence. Report sample sizes, intervals and Monte Carlo error.
-- Statistical equivalence: predeclare fixtures (null, specified alternative, heterogeneous preferences, unequal activity, small and extreme hazards) and metrics (exposure counts by turn, take-up/rejection/reconsideration probabilities, event time distributions, joint outcomes among neighbors, and fitted statistics). For deterministic or analytically simplified cases check exact values or analytic probabilities. For stochastic comparisons use independent seeds and enough repetitions to bound meaningful discrepancies; start with 2,000 independent repetitions per main condition for scored tests and 10,000 tiny draws for distribution checks. Freeze practical equivalence margins and the required interval precision before candidate validation (proposed starting margins: 1 percentage point for common probabilities, 0.02 for log-odds and log-rate ratios, 2 seconds for mean event times; use explicitly justified rare-event margins). Use confidence intervals for differences and exact binomial intervals for rare counts; if intervals are too wide increase simulations rather than treating nonsignificance as agreement. Report Monte Carlo error, failure counts, and results separated by fixture; do not tune the candidate to pass on the validation seeds.
-- Scored-test distributions: the Detective Game computes an observed-statistic exceedance rank against the simulated null, so matching means is not enough. Compare complete-repetition distributions of the keeping coefficients, changed-mind ratio (on its defined scale) and exposure-worth estimates, including dispersion (standard deviations or variance ratios), CDF/tail probabilities and quantiles in the tails used by the tests (for example, the 95th, 99th and 99.5th percentiles for upper-tail tests). Predeclare statistic cutoffs using independent CPU calibration simulations, not the validation draws. Compare exceedance probabilities at those fixed cutoffs with intervals for CPU/GPU differences. Test the actual corrected Monte Carlo p-value calculation and empirical rejection rates under synthetic null and alternative at the accepted nominal levels (including approximately 0.005 and 0.05, and any prespecified multiple-testing threshold). Use independent outer repetitions or account for dependence from a shared null pool; the independent sampling unit is an entire simulated set of games, not an individual game, player or clue row. Include failure counts, tie handling and estimates of power, with uncertainty, and ensure invalid estimates are not significant.
-- Freeze practical tail/dispersion/quantile equivalence margins and sample sizes before validation; proposed starting margins are 0.002 absolute probability at a tail near 0.005 and 0.005 near 0.05, and a standard-deviation ratio between 0.90 and 1.10. Predeclare quantile margins on the statistic's scale and power or confidence-interval precision to justify sample sizes. At a tail probability of 0.005, 2,000 independent null draws produce about ten exceedances and a single-estimate Monte Carlo standard error near 0.0016; they are a screening run, not proof of tail equivalence. Size final runs for confidence intervals inside the margins (including uncertainty in both backends); predeclare any staged sample-size increases, stopping rules and cost cap. If precision cannot be achieved at that cap, mark the scored target unqualified, not equivalent. Do not use a failure to reject difference as evidence of equivalence.
-- A GPU port must reproduce the **accepted model**, not establish that its causal interpretation is true. Before qualifying the null test, separately resolve or explicitly document the current PR #17 distinction between cumulative exposure and simultaneous endorsement, preference-stratum calibration, and undefined-estimate handling. Benchmarking synthetic generation need not wait for those fixes, but a scored release must not validate against a known-invalid statistic. For the Detective Game, compare both a null without persuasion and a known alternative, and retain reference-model limitations. Do not accelerate away withdrawals, existing heterogeneity, or failure handling to meet a timing threshold.
-- Run existing tests for `Experiment`, `run_outbreaks`, settings, random streams and the Detective Game. Check saved CPU results bit for bit. Verify CPU-only installation/import with no driver; missing wheel, incompatible driver, no GPU, invalid shapes, memory limit, failed transfer, and failed estimation. Hardware skips may be legitimate for ordinary CI but cannot qualify a GPU release.
+| What                      | Checked against                                                                                                                                                                                                        | Why it is independent                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The rules of a second     | A plain loop over people and clues in the test, on tiny games. Both read each draw from a table by cell, second and purpose. Records must be equal, apart from draws within rounding of the chance, which are counted. | It shares no code, and nothing is left to chance.          |
+| The rules of a whole game | `test_simulated_games_keep_to_the_rules`, `test_rates_are_those_that_were_asked_for` and `test_drifts_have_the_size_and_company_that_was_asked_for`, run on the device too.                                            | They check records by counting, and not by another `play`. |
+| The fits                  | `mixed` on the same records, in 64 bits. Coefficients within 1% of a standard error, and the same fits marked as not estimable.                                                                                        | The processor's version is checked against a plain one.    |
+| Batches                   | The same sets in batches of 1, 7 and 32, in another order, and next to another world. Records must be equal on one machine.                                                                                            | Any pooling or reuse of keys shows.                        |
+| Random numbers            | Uniforms and gammas against their distributions; effects of people shared across clues, and of clues across people; no correlation between sets, or between neighbors in a batch.                                      | The laws are known.                                        |
+| Everything together       | 2,000 sets of the steady world and of one that drifts, from each program. Compare means, spreads, and how often each question is called significant at 0.05, with intervals for the differences.                       | It looks for what the others missed. It is not the proof.  |
+| Failures                  | Too many episodes, too little memory, no device, and records where nothing can be estimated.                                                                                                                           | Each must fail by name, or give NaN. Nothing is left out.  |
 
-### Performance and release gates
+The last comparison can see a difference of about 1.4 points in a chance of 0.05, and no smaller one. Report that with the result.
 
-- Two independently qualifying primary benchmarks on the synthetic 120-game fixture at fixed calibration: (1) 200 independent `Again` (`play` + CPU estimate) repetitions; (2) 200 independent `Worth` (`simulate` + both CPU fits) repetitions, grouped by predeclared named fixed world/parameters with the CPU baseline using the identical workload. Include the full study timing separately, including calibration. Benchmark 20 and 120 games, 1/16/200/2,000 repetitions (the largest case can use a predeclared time cap and report a capacity-only diagnostic if scoring is infeasible), and GPU batch sizes 1/4/8/16/32/64 subject to memory for both targets. The small cases expose launch overhead; the large ones test scaling. Freeze parameters, seeds and statistical metrics before timing. Use fixture seed 1729, timing repetition seeds 1001-1007, independent of validation.
-- Use a warm-up and seven paired trials alternating candidate order. Measure synchronized wall clock from host inputs through returned scored results; separate cold initialization/compilation, transfer, kernel, packing, CPU fitting and total. Report median, interquartile range and a 95% paired-bootstrap interval for the median speed ratio. Report throughput, peak device live/reserved bytes and host RSS by process, not just CUDA kernel time.
-- Compare against the fastest eligible CPU path on the same machine (original scalar, process pool and batched CPU). Use four physical cores total, bound BLAS/native threads and CPU scorer workers; select and freeze configuration on separate calibration seeds. Compare at least a matched one-worker baseline as well. GPU owner and CPU scorers share that budget. Start with 4 GiB or half installed VRAM, whichever is less, plus 1 GiB host peak per process for the primary case; explicitly measure queued output copies. Use a per-trial time cap set after baseline calibration and before candidate timing, and report timed-out/failed cases; never infer speedups from them.
-- Proposed release gate, independently for each target: correctness (including the relevant scored-distribution parity), deterministic replay, memory and packaging checks pass, and at least 2x median end-to-end speedup for its 200-repetition scored primary benchmark relative to its fastest eligible CPU baseline, with the paired interval's lower endpoint above 1x. Both may qualify, only one may qualify, or neither may. Keep the reference CPU path for any target that does not pass or cannot finish validation. Measure actual full-study speedup including calibration and the resulting CPU/GPU mix; the full-study result must improve and not regress beyond timing uncertainty. No production release justified only by draw speed, and even both study-specific targets passing does not justify general APIs without a second distinct study. The thresholds are decisions to test, not claims about hardware performance.
+Ordinary CI has no GPU, so `test_device.py` is skipped there by name. Nothing is released without a recorded run on each machine that is supported.
 
 ## Risks and Gaps
 
-| Risk                                                                             | Resolution                                                                                                           |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| CPU fitting dominates after GPU generation                                       | Measure each target's optimistic scoring-only bound separately from replay costs; scope fitting separately.          |
-| A global quantile or reduction mixes repetitions or changes eligibility          | Use per-repetition axes and an independent transition oracle; compare packed records and scores.                     |
-| Batch capacity or positional world IDs change random draws                       | Version stable logical keys; hold calibration fixed or separately version it; require replay across shape/order.     |
-| Latent random effects are broadcast across repetitions or redrawn across clues   | Define hierarchical RNG domains and test within-game dependence and cross-repetition independence.                   |
-| Marginal statistics agree but null p-values differ                               | Validate complete-repetition tails, dispersion and rejection rates at predeclared precision.                         |
-| Consumer GPU has slow float64 or a candidate defaults to float32                 | Measure reference precision first and qualify lower precision separately.                                            |
-| VRAM copies, padding and host scorer backlog dominate                            | Chunk, cap in-flight batches and measure live/reserved memory including transferred output.                          |
-| CUDA context is inherited by a worker, or several workers oversubscribe a device | One device owner, spawn CPU workers, bounded host-only handoff and subprocess timeout tests.                         |
-| PR #17 changes, or two native plans create incompatible interfaces               | Reconcile the accepted scalar reference and share the extension boundary with PR #6; neither must precede this plan. |
-| GPU CI or installation support is unavailable                                    | Keep CPU-only CI and installation working; require recorded hardware checks before release.                          |
-| Faster Monte Carlo is mistaken for better identification                         | Retain model limitations, count failures, and use statistical checks of the reference; no causal claim from speed.   |
+| Risk                                                                            | Resolution                                                                                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It is built for a study that takes minutes.                                     | "When to build", and a stop after milestones 2 and 3.                                                                                                         |
+| The estimates are wrong, for example because of many small steps on the device. | Nobody relies on them. Milestone 3 measures before anything is built.                                                                                         |
+| A weak comparison flatters the GPU.                                             | Compare with milestone 2 on every core of the same machine, and time the whole of `Again`.                                                                    |
+| 32 bits change an answer in a world not tried yet.                              | The test of the fits covers all five worlds and sparse records. If it fails, leave those fits on the processor, and apply the limit of 1.8×: that means stop. |
+| Drawing with a key for each set is slow or wrong on a device.                   | It gave the right draws with MLX 0.33.0 on a processor. Check it first in milestone 3, or write the generator by hand.                                        |
+| MLX behaves differently on Apple and on Nvidia hardware.                        | Run every test on both. Support only what passed.                                                                                                             |
+| A batch does not fit in memory.                                                 | Measure the peak in milestone 3, and choose the size before the run. Fail if it does not fit, and do not fall back quietly.                                   |
+| The model changes again and the two versions drift apart.                       | The comparison on the same random numbers breaks at once. If the model is still changing, do not start milestone 4.                                           |
+| Faster is taken for better evidence.                                            | More sets narrow the error of the simulation. They do not answer what the study's README says it cannot.                                                      |
 
-## Assumptions and sources
+## Assumptions
 
-- [Current repetition runner](../../src/socialsim/repeat.py), [experiment](../../src/socialsim/experiment.py), [named streams](../../src/socialsim/rng.py), [scenario runner](../../src/socialsim/scenarios.py), [runner tests](../../tests/test_scenarios.py), and [design](../design.md) are the current CPU contracts. Recheck against HEAD when starting implementation.
-- [PR #17](https://github.com/edwardpyang/behavior-modeling/pull/17) describes a study run lasting over an hour on two cores; that is a motivation, not a profile or an independently measured result. Fixtures and timings in this plan are proposed and synthetic. Independence is across repetitions conditional on fixed configuration; adaptive calibration rounds and intentionally paired conditions are not independent.
-- [PR #6](https://github.com/edwardpyang/behavior-modeling/pull/6) proposes sparse whole-history acceleration and a separately installed `socialsim_native` extension. Its native performance and compatibility have not been established.
-- [JAX benchmarking guidance](https://docs.jax.dev/en/latest/benchmarking.html) documents JIT warm-up, synchronization and precision; [CubeCL](https://github.com/tracel-ai/cubecl) documents Rust kernels and CUDA support; [cudarc driver API](https://docs.rs/cudarc/latest/cudarc/driver/index.html) documents context, streams and device/host buffers. These establish candidate capabilities, not compatibility or speed on a specific device. Pin dependencies and verify on hardware before selection.
+- The times above come from one slow machine. The split between play and score may differ on others, and milestone 1 finds out.
+- The study ran in about 80 minutes on two cores, which fits 3,200 sets of 3 s. Nobody has timed it on the M2 Max or the desktop.
+- MLX has no 64-bit numbers on a GPU, on Apple or Nvidia hardware, by its [documentation](https://ml-explore.github.io/mlx/build/html/python/data_types.html). It [installs](https://ml-explore.github.io/mlx/build/html/install.html) on macOS 14 for Apple, and on Linux for Nvidia. A desktop that also starts Windows must run Linux for this.
+- MLX could not invert matrices on a GPU in 2024, by [issue 1238](https://github.com/ml-explore/mlx/issues/1238). Nobody has checked version 0.33.0 on a device. Milestone 3 does.
+- Bandwidths and arithmetic are published peaks: [RTX 5080](https://nanoreview.net/en/gpu-compare/geforce-rtx-5080-vs-apple-m5-ultra-gpu-80-core) and [M2 Max with 38 cores](https://hmc-tech.com/gpus/apple-38-core-m2-max-vs-apple-32-core-m5-max). The M2 Max with 30 cores has less arithmetic.
+- The number of sets in "Testing strategy" is for two one-sided tests at 5% with no true difference.
